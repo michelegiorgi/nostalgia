@@ -1,0 +1,24 @@
+# Nostalgia
+
+Provisional. The app is early and the notes below will change.
+
+Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, and Dolphin, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in Italian.
+
+## What it does
+
+- Reads each emulator's ROM folders from its own configuration
+- Lists boot files only, so a `.cue` is indexed and the sibling `.bin` tracks are not
+- Launches the matching emulator without overriding its settings
+- Filters the list by system
+- Shows the selected game in a side column, with a cover when one is available from the local OpenEmu library or a public thumbnail set
+
+## Requirements
+
+- macOS 15 or later
+- The emulators installed, with their game folders already set
+
+## Build
+
+Open `Nostalgia.xcodeproj` and run the Nostalgia scheme.
+
+The app is not sandboxed, because it reads the emulators' configuration and ROM folders.
