@@ -2,7 +2,7 @@
 
 Provisional. The app is early and the notes below will change.
 
-Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, and Dolphin, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in Italian.
+Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, and Dolphin, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in English.
 
 ## What it does
 

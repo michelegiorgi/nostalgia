@@ -19,10 +19,10 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Button("Rileggi dagli emulatori") {
+                Button("Reread from the emulators") {
                     model.reimport()
                 }
-                Text("Sostituisce le cartelle con quelle lette dai file di configurazione. Se un'applicazione non è nel percorso predefinito, resta quella che hai indicato.")
+                Text("Replaces the folders with the ones read from the configuration files. An application you chose yourself stays where you put it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -52,7 +52,7 @@ struct SettingsView: View {
     }
 
     private func appRow(_ emulator: Emulator) -> some View {
-        LabeledContent("Applicazione") {
+        LabeledContent("Application") {
             HStack {
                 if let path = model.settings.appPath(for: emulator), !path.isEmpty {
                     Text(path)
@@ -60,12 +60,12 @@ struct SettingsView: View {
                         .truncationMode(.middle)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Non trovata")
+                    Text("Not found")
                         .foregroundStyle(.red)
                 }
                 Spacer(minLength: 8)
-                Button("Scegli…") { pickingApp = emulator }
-                Button("Predefinita") { model.restoreDefaultApp(emulator) }
+                Button("Choose…") { pickingApp = emulator }
+                Button("Default") { model.restoreDefaultApp(emulator) }
             }
         }
     }
@@ -76,7 +76,7 @@ struct SettingsView: View {
                 .font(.headline)
             let folders = model.folders(for: system)
             if folders.isEmpty {
-                Text("Nessuna cartella")
+                Text("No folder")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(folders) { folder in
@@ -91,11 +91,11 @@ struct SettingsView: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
-                        .help("Rimuovi")
+                        .help("Remove")
                     }
                 }
             }
-            Button("Aggiungi cartella…") { pickingFolder = system }
+            Button("Add Folder…") { pickingFolder = system }
         }
         .padding(.vertical, 4)
     }

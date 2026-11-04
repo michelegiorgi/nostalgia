@@ -37,13 +37,13 @@ final class LibraryModel {
     }
 
     var statusText: String {
-        if isScanning { return "Scansione…" }
+        if isScanning { return "Scanning…" }
         let shown = filteredGames.count
         let total = games.count
         if shown == total {
             return countLabel(total)
         }
-        return "\(shown) di \(countLabel(total))"
+        return "\(shown) of \(countLabel(total))"
     }
 
     func reload() {
@@ -153,6 +153,6 @@ final class LibraryModel {
     }
 
     private func countLabel(_ count: Int) -> String {
-        count == 1 ? "1 gioco" : "\(count) giochi"
+        count == 1 ? "1 game" : "\(count) games"
     }
 }

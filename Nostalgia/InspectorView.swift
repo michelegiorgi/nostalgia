@@ -36,9 +36,9 @@ struct InspectorView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         HStack {
-                            Button("Gioca") { onPlay(game) }
+                            Button("Play") { onPlay(game) }
                                 .buttonStyle(.borderedProminent)
-                            Button("Mostra nel Finder") { onReveal(game) }
+                            Button("Show in Finder") { onReveal(game) }
                         }
                     }
                     .padding(16)
@@ -46,9 +46,9 @@ struct InspectorView: View {
                 }
             } else {
                 ContentUnavailableView(
-                    "Nessun gioco selezionato",
+                    "No game selected",
                     systemImage: "sidebar.right",
-                    description: Text("Seleziona un titolo per vedere la scheda.")
+                    description: Text("Select a game to see its details.")
                 )
             }
         }
@@ -75,7 +75,7 @@ struct InspectorView: View {
                     Image(systemName: "opticaldisc")
                         .font(.system(size: 36))
                         .foregroundStyle(.secondary)
-                    Text(game == nil ? "" : "Nessuna copertina")
+                    Text(game == nil ? "" : "No cover")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -99,13 +99,13 @@ struct InspectorView: View {
     @ViewBuilder
     private func details(for game: Game) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            row("Sistema", game.system.title)
-            row("Formato", game.format)
+            row("System", game.system.title)
+            row("Format", game.format)
             row("File", game.fileName)
-            if let developer = facts?.developer { row("Sviluppatore", developer) }
-            if let publisher = facts?.publisher { row("Editore", publisher) }
-            if let genre = facts?.genre { row("Genere", genre) }
-            if let released = facts?.released { row("Uscita", released) }
+            if let developer = facts?.developer { row("Developer", developer) }
+            if let publisher = facts?.publisher { row("Publisher", publisher) }
+            if let genre = facts?.genre { row("Genre", genre) }
+            if let released = facts?.released { row("Released", released) }
         }
     }
 

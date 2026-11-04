@@ -12,15 +12,15 @@ struct NostalgiaApp: App {
         }
         .defaultSize(width: 1180, height: 680)
         .commands {
-            CommandMenu("Libreria") {
-                Button("Cerca") { library.focusSearch() }
+            CommandMenu("Library") {
+                Button("Search") { library.focusSearch() }
                     .keyboardShortcut("f", modifiers: .command)
-                Button("Riscansiona") { library.reload() }
+                Button("Rescan") { library.reload() }
                     .keyboardShortcut("r", modifiers: .command)
                 Divider()
-                Button("Gioca") { library.launchSelected() }
+                Button("Play") { library.launchSelected() }
                     .disabled(library.selection.isEmpty)
-                Button("Mostra nel Finder") { library.revealSelected() }
+                Button("Show in Finder") { library.revealSelected() }
                     .disabled(library.selection.isEmpty)
             }
         }

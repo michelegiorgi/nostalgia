@@ -1,0 +1,17 @@
+# Nostalgia
+
+UI copy, the README, and commit subjects are English. A commit subject is only a few words about the work in that commit. The README is where the product is described.
+
+## Reach for a decision
+
+- Changing what Nostalgia is for: [docs/adr/0001-launcher-only.md](docs/adr/0001-launcher-only.md)
+- Changing how a game starts: [docs/adr/0002-launch-commands.md](docs/adr/0002-launch-commands.md)
+- Changing where games come from, which files count, or the system filter: [docs/adr/0003-library-import.md](docs/adr/0003-library-import.md)
+- Changing the inspector, its separator, or the accent color: [docs/adr/0004-inspector-and-accent.md](docs/adr/0004-inspector-and-accent.md)
+- Changing covers or game details: [docs/adr/0005-covers.md](docs/adr/0005-covers.md)
+- Writing interface text, a commit, or the README: [docs/adr/0006-language.md](docs/adr/0006-language.md)
+- Naming a game, system, boot file, or the inspector: [GLOSSARY.md](GLOSSARY.md)
+
+## Build
+
+Compile with `xcodebuild` outside the sandbox. A sandboxed build breaks the `@Observable` macro. `Scripts/verify.swift` checks the library shape on this machine. Starting a game is outside that check.

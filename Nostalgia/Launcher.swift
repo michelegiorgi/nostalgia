@@ -7,16 +7,16 @@ enum LaunchError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .missingApp(let name):
-            return "\(name) non è stato trovato. Indica l'applicazione nelle Impostazioni."
+            return "\(name) was not found. Choose the application in Settings."
         case .failed(let message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? "Il comando open non è riuscito." : trimmed
+            return trimmed.isEmpty ? "The open command failed." : trimmed
         }
     }
 }
 
 enum CueSheet {
-    /// Prima traccia indicata dal cue, se il file esiste accanto al foglio.
+    /// The first track named by the cue, when that file sits beside the sheet.
     static func primaryImage(forCue cuePath: String) -> String? {
         let cueURL = URL(fileURLWithPath: cuePath)
         guard let text = read(cueURL) else { return nil }
@@ -70,7 +70,7 @@ enum Launcher {
     }
 
     static func openArguments(appPath: String, game: Game) -> [String] {
-        // Flycast su macOS scarta argv e carica solo i documenti aperti con openFile:.
+        // Flycast on macOS discards argv and only loads documents delivered through openFile:.
         if game.system.emulator == .flycast {
             return ["-a", appPath, bootPath(for: game)]
         }

@@ -26,16 +26,16 @@ struct ContentView: View {
         .navigationTitle("Nostalgia")
         .toolbar {
             ToolbarItemGroup {
-                Button("Gioca") { model.launchSelected() }
+                Button("Play") { model.launchSelected() }
                     .disabled(model.selection.isEmpty)
                 SettingsLink {
                     Image(systemName: "gearshape")
                 }
-                .help("Impostazioni")
+                .help("Settings")
             }
         }
         .alert(
-            "Impossibile avviare",
+            "Couldn't start",
             isPresented: Binding(
                 get: { model.launchError != nil },
                 set: { if !$0 { model.launchError = nil } }
@@ -63,13 +63,13 @@ struct ContentView: View {
 
     private var filterBar: some View {
         HStack(spacing: 12) {
-            TextField("Cerca", text: $model.query)
+            TextField("Search", text: $model.query)
                 .textFieldStyle(.roundedBorder)
                 .focused($searchFocused)
                 .frame(width: 220)
             Spacer(minLength: 0)
-            Picker("Sistema", selection: $model.systemFilter) {
-                Text("Tutti i sistemi").tag(GameSystem?.none)
+            Picker("System", selection: $model.systemFilter) {
+                Text("All systems").tag(GameSystem?.none)
                 ForEach(GameSystem.allCases) { system in
                     Text(system.title).tag(Optional(system))
                 }
@@ -83,28 +83,28 @@ struct ContentView: View {
     private var table: some View {
         ZStack {
             Table(displayed, selection: $model.selection, sortOrder: $sortOrder) {
-                TableColumn("Gioco", value: \.title)
-                TableColumn("Sistema", value: \.systemTitle)
+                TableColumn("Game", value: \.title)
+                TableColumn("System", value: \.systemTitle)
                     .width(min: 120, ideal: 150)
-                TableColumn("Formato", value: \.format)
+                TableColumn("Format", value: \.format)
                     .width(min: 64, ideal: 80)
             }
             .tableStyle(.inset(alternatesRowBackgrounds: true))
             .contextMenu(forSelectionType: Game.ID.self) { ids in
-                Button("Gioca") { model.launch(ids: ids) }
-                Button("Mostra nel Finder") { model.reveal(ids: ids) }
+                Button("Play") { model.launch(ids: ids) }
+                Button("Show in Finder") { model.reveal(ids: ids) }
             } primaryAction: { ids in
                 model.launch(ids: ids)
             }
 
             if displayed.isEmpty && !model.isScanning {
                 ContentUnavailableView(
-                    model.games.isEmpty ? "Nessun gioco" : "Nessun risultato",
+                    model.games.isEmpty ? "No games" : "No results",
                     systemImage: "opticaldisc",
                     description: Text(
                         model.games.isEmpty
-                            ? "Le cartelle si leggono dagli emulatori già installati. Puoi cambiarle dalle Impostazioni."
-                            : "Prova un altro nome o un altro sistema."
+                            ? "Folders are read from the emulators already installed. You can change them in Settings."
+                            : "Try another name or another system."
                     )
                 )
             }
@@ -146,7 +146,7 @@ private final class LaunchKeyView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) non è supportato")
+        fatalError("init(coder:) is not supported")
     }
 
     override func viewDidMoveToWindow() {

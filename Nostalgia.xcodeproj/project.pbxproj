@@ -86,7 +86,7 @@
 				};
 			};
 			buildConfigurationList = F0000000000000000000000A /* Build configuration list for PBXProject "Nostalgia" */;
-			developmentRegion = it;
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,

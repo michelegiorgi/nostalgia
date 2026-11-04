@@ -324,7 +324,7 @@ enum CoverStore {
     private static func sourceName(for url: URL, fallback: String?) -> String {
         if url.host?.contains("githubusercontent.com") == true { return "Libretro Thumbnails" }
         if url.host?.contains("gamefaqs") == true || url.host?.contains("gamespot") == true { return "OpenVGDB" }
-        return fallback ?? "Copertina"
+        return fallback ?? "Cover"
     }
 
     private static func download(_ url: URL) async -> Data? {

@@ -1,0 +1,37 @@
+# Nostalgia
+
+Nostalgia is the single window that lists games from the emulators already installed on the Mac and starts the one the user picks.
+
+## Language
+
+**Emulator**:
+DuckStation, PCSX2, Flycast, or Dolphin, the application that actually runs a game.
+_Avoid_: core, backend
+
+**System**:
+One console family Nostalgia can filter on: PlayStation, PlayStation 2, Dreamcast, GameCube, or Wii.
+_Avoid_: platform, console
+
+**Game**:
+One boot file Nostalgia can select and launch.
+_Avoid_: ROM, as the name of the row; title, when what is meant is the file
+
+**Boot file**:
+The file an emulator opens to start a game, such as a cue sheet, a disc image, or a GameCube disc.
+_Avoid_: track, dump
+
+**Track**:
+A file that belongs to a boot file and is not itself a game, such as a `.bin` next to a `.cue`.
+_Avoid_: ROM, disc
+
+**Library**:
+The set of games Nostalgia found in the emulators' folders.
+_Avoid_: catalog, collection
+
+**Inspector**:
+The column on the right of the window that shows the selected game.
+_Avoid_: sidebar, detail panel, scheda
+
+**Cover**:
+The box image shown for a game in the inspector.
+_Avoid_: thumbnail, artwork, boxart
