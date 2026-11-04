@@ -8,6 +8,7 @@ UI copy, the README, and commit subjects are English. A commit subject is only a
 - Changing how a game starts: [docs/adr/0002-launch-commands.md](docs/adr/0002-launch-commands.md)
 - Changing where games come from, which files count, or the system filter: [docs/adr/0003-library-import.md](docs/adr/0003-library-import.md)
 - Changing the inspector, its separator, or the accent color: [docs/adr/0004-inspector-and-accent.md](docs/adr/0004-inspector-and-accent.md)
+- Changing selection, search focus, or the arrow keys: [docs/adr/0007-list-focus.md](docs/adr/0007-list-focus.md)
 - Changing covers or game details: [docs/adr/0005-covers.md](docs/adr/0005-covers.md)
 - Writing interface text, a commit, or the README: [docs/adr/0006-language.md](docs/adr/0006-language.md)
 - Naming a game, system, boot file, or the inspector: [GLOSSARY.md](GLOSSARY.md)

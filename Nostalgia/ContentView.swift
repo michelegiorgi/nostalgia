@@ -5,6 +5,8 @@ struct ContentView: View {
     @Bindable var model: LibraryModel
     @FocusState private var searchFocused: Bool
     @State private var sortOrder = [KeyPathComparator(\Game.title)]
+    @State private var listClaim = 0
+    @State private var searchOwnsFocus = false
 
     private var displayed: [Game] {
         model.filteredGames.sorted(using: sortOrder)
@@ -46,10 +48,27 @@ struct ContentView: View {
             Text(model.launchError ?? "")
         }
         .background {
-            LaunchKeyMonitor { model.launchSelected() }
+            LaunchKeyMonitor(listClaim: listClaim, searchOwnsFocus: searchOwnsFocus) {
+                model.launchSelected()
+            } onArrow: { delta in
+                moveSelection(by: delta)
+            } onTableClick: {
+                searchFocused = false
+            } onSearchClick: {
+                searchOwnsFocus = true
+            }
         }
         .onAppear {
-            model.focusSearch = { searchFocused = true }
+            model.focusSearch = {
+                searchOwnsFocus = true
+                searchFocused = true
+            }
+        }
+        .task(id: model.isScanning) {
+            guard !model.isScanning, model.selection.isEmpty, let first = displayed.first else { return }
+            model.selection = [first.id]
+            searchFocused = false
+            listClaim += 1
         }
         .inspector(isPresented: .constant(true)) {
             InspectorView(game: selectedGame) { game in
@@ -111,6 +130,15 @@ struct ContentView: View {
         }
     }
 
+    private func moveSelection(by delta: Int) -> Int? {
+        let rows = displayed
+        guard !rows.isEmpty else { return nil }
+        let current = rows.firstIndex { model.selection.contains($0.id) } ?? -1
+        let next = min(max(current + delta, 0), rows.count - 1)
+        model.selection = [rows[next].id]
+        return next
+    }
+
     private var statusBar: some View {
         HStack {
             Text(model.statusText)
@@ -124,23 +152,49 @@ struct ContentView: View {
 }
 
 private struct LaunchKeyMonitor: NSViewRepresentable {
+    var listClaim: Int
+    var searchOwnsFocus: Bool
     var onLaunch: () -> Void
+    var onArrow: (Int) -> Int?
+    var onTableClick: () -> Void
+    var onSearchClick: () -> Void
 
     func makeNSView(context: Context) -> LaunchKeyView {
-        LaunchKeyView(onLaunch: onLaunch)
+        LaunchKeyView(onLaunch: onLaunch, onArrow: onArrow, onTableClick: onTableClick, onSearchClick: onSearchClick)
     }
 
     func updateNSView(_ nsView: LaunchKeyView, context: Context) {
         nsView.onLaunch = onLaunch
+        nsView.onArrow = onArrow
+        nsView.onTableClick = onTableClick
+        nsView.onSearchClick = onSearchClick
+        nsView.searchOwnsFocus = searchOwnsFocus
+        guard nsView.appliedClaim != listClaim else { return }
+        nsView.appliedClaim = listClaim
+        nsView.claimListFocus()
     }
 }
 
 private final class LaunchKeyView: NSView {
     var onLaunch: () -> Void
-    private var monitor: Any?
+    var onArrow: (Int) -> Int?
+    var onTableClick: () -> Void
+    var onSearchClick: () -> Void
+    var searchOwnsFocus = false
+    var appliedClaim = 0
+    private var monitors: [Any] = []
+    private var claimAttempts = 0
 
-    init(onLaunch: @escaping () -> Void) {
+    init(
+        onLaunch: @escaping () -> Void,
+        onArrow: @escaping (Int) -> Int?,
+        onTableClick: @escaping () -> Void,
+        onSearchClick: @escaping () -> Void
+    ) {
         self.onLaunch = onLaunch
+        self.onArrow = onArrow
+        self.onTableClick = onTableClick
+        self.onSearchClick = onSearchClick
         super.init(frame: .zero)
     }
 
@@ -151,25 +205,99 @@ private final class LaunchKeyView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
         guard window != nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window else { return event }
-            let isReturn = event.keyCode == 36 || event.keyCode == 76
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard isReturn, flags.isEmpty || flags == .numericPad else { return event }
-            if self.window?.firstResponder is NSTextView { return event }
-            self.onLaunch()
-            return nil
+        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleKey(event)
+        })
+        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            self?.handleClick(event) ?? event
+        })
+    }
+
+    func claimListFocus() {
+        claimAttempts = 0
+        tryClaimListFocus()
+    }
+
+    private func tryClaimListFocus() {
+        guard !searchOwnsFocus else { return }
+        claimAttempts += 1
+        if focusList() || claimAttempts >= 6 { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.tryClaimListFocus()
         }
     }
 
-    deinit {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
+    private func handleClick(_ event: NSEvent) -> NSEvent {
+        guard event.window === window, let content = window?.contentView else { return event }
+        let point = content.convert(event.locationInWindow, from: nil)
+        guard let hit = content.hitTest(point) else { return event }
+        if let table = enclosingTable(hit) {
+            window?.makeFirstResponder(table)
+            onTableClick()
+            return event
         }
+        if enclosingTextField(hit) != nil {
+            onSearchClick()
+        }
+        return event
+    }
+
+    private func handleKey(_ event: NSEvent) -> NSEvent? {
+        guard event.window === window else { return event }
+        if window?.firstResponder is NSTextView { return event }
+        if event.keyCode == 126 || event.keyCode == 125 {
+            let delta = event.keyCode == 126 ? -1 : 1
+            if let row = onArrow(delta), let table = findTable(in: window?.contentView) as? NSTableView {
+                table.scrollRowToVisible(row)
+            }
+            return nil
+        }
+        let isReturn = event.keyCode == 36 || event.keyCode == 76
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard isReturn, flags.isEmpty || flags == .numericPad else { return event }
+        onLaunch()
+        return nil
+    }
+
+    @discardableResult
+    private func focusList() -> Bool {
+        guard let window, let table = findTable(in: window.contentView) else { return false }
+        window.makeFirstResponder(table)
+        return window.firstResponder === table
+    }
+
+    private func findTable(in view: NSView?) -> NSView? {
+        guard let view else { return nil }
+        if view is NSTableView { return view }
+        for subview in view.subviews {
+            if let found = findTable(in: subview) { return found }
+        }
+        return nil
+    }
+
+    private func enclosingTable(_ view: NSView) -> NSView? {
+        var current: NSView? = view
+        while let candidate = current {
+            if candidate is NSTableView { return candidate }
+            current = candidate.superview
+        }
+        return nil
+    }
+
+    private func enclosingTextField(_ view: NSView) -> NSView? {
+        var current: NSView? = view
+        while let candidate = current {
+            if candidate is NSTextField { return candidate }
+            current = candidate.superview
+        }
+        return nil
+    }
+
+    deinit {
+        monitors.forEach(NSEvent.removeMonitor)
     }
 }
