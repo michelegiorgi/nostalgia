@@ -6,4 +6,4 @@ A game is a boot file. Sibling tracks (`.bin`, `.raw`) stay out of the list. The
 
 Wii is a Dolphin system even when its folder is empty. It is the sibling directory named `Wii` next to a Dolphin path whose last component is `GameCube`.
 
-More systems are expected, so the system filter is a menu labeled System, with All systems plus each system. Segmented tabs were the first UI and were rejected for that reason.
+More systems are expected, so the system filter is a menu labeled System, with All systems plus each system. Segmented tabs were the first UI and were rejected for that reason. Where the menu sits is in [0008-title-bar.md](0008-title-bar.md).

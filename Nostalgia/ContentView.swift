@@ -3,10 +3,12 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var model: LibraryModel
-    @FocusState private var searchFocused: Bool
+    @State private var searchFocused = false
+    @State private var systemPickerWidth: CGFloat = 88
     @State private var sortOrder = [KeyPathComparator(\Game.title)]
     @State private var listClaim = 0
     @State private var searchOwnsFocus = false
+    @State private var inspectorWidth: CGFloat = 320
 
     private var displayed: [Game] {
         model.filteredGames.sorted(using: sortOrder)
@@ -18,8 +20,6 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            filterBar
-            Divider()
             table
             Divider()
             statusBar
@@ -27,14 +27,10 @@ struct ContentView: View {
         .frame(minWidth: 680, minHeight: 440)
         .navigationTitle("Nostalgia")
         .toolbar {
-            ToolbarItemGroup {
-                Button("Play") { model.launchSelected() }
-                    .disabled(model.selection.isEmpty)
-                SettingsLink {
-                    Image(systemName: "gearshape")
-                }
-                .help("Settings")
+            ToolbarItemGroup(placement: .primaryAction) {
+                searchField
             }
+            inspectorInset
         }
         .alert(
             "Couldn't start",
@@ -56,6 +52,9 @@ struct ContentView: View {
                 searchFocused = false
             } onSearchClick: {
                 searchOwnsFocus = true
+            } onInspectorWidth: { width in
+                guard abs(inspectorWidth - width) > 0.5 else { return }
+                inspectorWidth = width
             }
         }
         .onAppear {
@@ -77,26 +76,66 @@ struct ContentView: View {
                 model.reveal(ids: [game.id])
             }
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Play") { model.launchSelected() }
+                        .disabled(model.selection.isEmpty)
+                    SettingsLink {
+                        Image(systemName: "gearshape")
+                    }
+                    .help("Settings")
+                }
+            }
         }
     }
 
-    private var filterBar: some View {
-        HStack(spacing: 12) {
-            TextField("Search", text: $model.query)
-                .textFieldStyle(.roundedBorder)
-                .focused($searchFocused)
-                .frame(width: 220)
-            Spacer(minLength: 0)
-            Picker("System", selection: $model.systemFilter) {
-                Text("All systems").tag(GameSystem?.none)
-                ForEach(GameSystem.allCases) { system in
-                    Text(system.title).tag(Optional(system))
+    private var searchField: some View {
+        InsetSearchField(text: $model.query, isFocused: $searchFocused, trailingInset: systemPickerWidth + 8)
+            .overlay(alignment: .trailing) {
+                Menu {
+                    Picker("System", selection: $model.systemFilter) {
+                        Text("All systems").tag(GameSystem?.none)
+                        ForEach(GameSystem.allCases) { system in
+                            Text(system.title).tag(Optional(system))
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(model.systemFilter?.title ?? "All systems")
+                            .font(.system(size: NSFont.systemFontSize(for: .small) + 1))
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .padding(.horizontal, 6)
+                    .contentShape(Rectangle())
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("System")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { systemPickerWidth = $0 }
+                .padding(.trailing, 6)
             }
-            .pickerStyle(.menu)
-            .fixedSize()
+            .frame(width: 280)
+    }
+
+    /// Blank width between the system filter and Play. Play and Settings stay on the trailing edge of the sidebar.
+    @ToolbarContentBuilder
+    private var inspectorInset: some ToolbarContent {
+        let inset = ToolbarItem(placement: .primaryAction) {
+            Color.clear
+                .frame(width: inspectorWidth)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
-        .padding(12)
+        if #available(macOS 26.0, *) {
+            inset.sharedBackgroundVisibility(.hidden)
+        } else {
+            inset
+        }
     }
 
     private var table: some View {
@@ -158,9 +197,16 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
     var onArrow: (Int) -> Int?
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
+    var onInspectorWidth: (CGFloat) -> Void
 
     func makeNSView(context: Context) -> LaunchKeyView {
-        LaunchKeyView(onLaunch: onLaunch, onArrow: onArrow, onTableClick: onTableClick, onSearchClick: onSearchClick)
+        LaunchKeyView(
+            onLaunch: onLaunch,
+            onArrow: onArrow,
+            onTableClick: onTableClick,
+            onSearchClick: onSearchClick,
+            onInspectorWidth: onInspectorWidth
+        )
     }
 
     func updateNSView(_ nsView: LaunchKeyView, context: Context) {
@@ -168,6 +214,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.onArrow = onArrow
         nsView.onTableClick = onTableClick
         nsView.onSearchClick = onSearchClick
+        nsView.onInspectorWidth = onInspectorWidth
         nsView.searchOwnsFocus = searchOwnsFocus
         guard nsView.appliedClaim != listClaim else { return }
         nsView.appliedClaim = listClaim
@@ -180,21 +227,26 @@ private final class LaunchKeyView: NSView {
     var onArrow: (Int) -> Int?
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
+    var onInspectorWidth: (CGFloat) -> Void
     var searchOwnsFocus = false
     var appliedClaim = 0
     private var monitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
     private var claimAttempts = 0
+    private var widthAttempts = 0
 
     init(
         onLaunch: @escaping () -> Void,
         onArrow: @escaping (Int) -> Int?,
         onTableClick: @escaping () -> Void,
-        onSearchClick: @escaping () -> Void
+        onSearchClick: @escaping () -> Void,
+        onInspectorWidth: @escaping (CGFloat) -> Void
     ) {
         self.onLaunch = onLaunch
         self.onArrow = onArrow
         self.onTableClick = onTableClick
         self.onSearchClick = onSearchClick
+        self.onInspectorWidth = onInspectorWidth
         super.init(frame: .zero)
     }
 
@@ -215,6 +267,77 @@ private final class LaunchKeyView: NSView {
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             self?.handleClick(event) ?? event
         })
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.removeAll()
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSSplitView.didResizeSubviewsNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self, (note.object as? NSView)?.window === self.window else { return }
+            self.reportInspectorWidth()
+        })
+        widthAttempts = 0
+        reportInspectorWidth()
+    }
+
+    private func reportInspectorWidth() {
+        guard let window,
+              let inspector = widestVerticalSplit(in: window.contentView)?.arrangedSubviews.last,
+              let play = playAnchor(in: window)
+        else {
+            widthAttempts += 1
+            guard widthAttempts < 8 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.reportInspectorWidth()
+            }
+            return
+        }
+        widthAttempts = 0
+        let playX = play.convert(play.bounds, to: nil).minX
+        let trailing = window.frame.width - playX
+        let width = max(0, inspector.frame.width - trailing)
+        DispatchQueue.main.async { [weak self] in
+            self?.onInspectorWidth(width)
+        }
+    }
+
+    private func playAnchor(in window: NSWindow) -> NSView? {
+        guard let items = window.toolbar?.items,
+              let inset = items.firstIndex(where: isToolbarInset),
+              inset + 1 < items.count,
+              let play = items[inset + 1].view,
+              play.bounds.width > 1
+        else { return nil }
+        return play.superview ?? play
+    }
+
+    private func isToolbarInset(_ item: NSToolbarItem) -> Bool {
+        guard let view = item.view, view.bounds.width > 80 else { return false }
+        return firstSubview(of: NSTextField.self, in: view) == nil
+    }
+
+    private func firstSubview<T: NSView>(of type: T.Type, in view: NSView) -> T? {
+        if let match = view as? T { return match }
+        for subview in view.subviews {
+            if let match = firstSubview(of: type, in: subview) { return match }
+        }
+        return nil
+    }
+
+    private func widestVerticalSplit(in view: NSView?) -> NSSplitView? {
+        guard let view else { return nil }
+        var best: NSSplitView?
+        func walk(_ view: NSView) {
+            if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count >= 2 {
+                if best == nil || split.bounds.width > (best?.bounds.width ?? 0) {
+                    best = split
+                }
+            }
+            view.subviews.forEach(walk)
+        }
+        walk(view)
+        return best
     }
 
     func claimListFocus() {
@@ -234,7 +357,8 @@ private final class LaunchKeyView: NSView {
     private func handleClick(_ event: NSEvent) -> NSEvent {
         guard event.window === window, let content = window?.contentView else { return event }
         let point = content.convert(event.locationInWindow, from: nil)
-        guard let hit = content.hitTest(point) else { return event }
+        let hit = content.hitTest(point) ?? toolbarHit(for: event, content: content)
+        guard let hit else { return event }
         if let table = enclosingTable(hit) {
             window?.makeFirstResponder(table)
             onTableClick()
@@ -244,6 +368,11 @@ private final class LaunchKeyView: NSView {
             onSearchClick()
         }
         return event
+    }
+
+    private func toolbarHit(for event: NSEvent, content: NSView) -> NSView? {
+        guard let frame = content.superview else { return nil }
+        return frame.hitTest(frame.convert(event.locationInWindow, from: nil))
     }
 
     private func handleKey(_ event: NSEvent) -> NSEvent? {
@@ -266,6 +395,10 @@ private final class LaunchKeyView: NSView {
     @discardableResult
     private func focusList() -> Bool {
         guard let window, let table = findTable(in: window.contentView) else { return false }
+        if let table = table as? NSTableView, let first = table.tableColumns.first {
+            LeadingEdgeClip.apply(to: first.headerCell)
+            table.headerView?.needsDisplay = true
+        }
         window.makeFirstResponder(table)
         return window.firstResponder === table
     }
@@ -299,5 +432,144 @@ private final class LaunchKeyView: NSView {
 
     deinit {
         monitors.forEach(NSEvent.removeMonitor)
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 }
+
+/// The first header cell draws a separator on its leading edge, against the table's inset. SwiftUI owns the cell class,
+/// so the cell keeps its class and only loses the first points of each draw.
+private enum LeadingEdgeClip {
+    private static let width: CGFloat = 2
+    private static let prefix = "NostalgiaLeadingEdgeClip_"
+
+    static func apply(to cell: NSTableHeaderCell) {
+        guard let original = object_getClass(cell) else { return }
+        let originalName = NSStringFromClass(original)
+        guard !originalName.hasPrefix(prefix) else { return }
+        let name = prefix + originalName
+        let subclass: AnyClass
+        if let existing = NSClassFromString(name) {
+            subclass = existing
+        } else {
+            guard let created = objc_allocateClassPair(original, name, 0) else { return }
+            clip(#selector(NSCell.draw(withFrame:in:)), in: created, inheriting: original)
+            objc_registerClassPair(created)
+            subclass = created
+        }
+        object_setClass(cell, subclass)
+    }
+
+    private static func clip(_ selector: Selector, in subclass: AnyClass, inheriting original: AnyClass) {
+        guard let method = class_getInstanceMethod(original, selector) else { return }
+        typealias Draw = @convention(c) (AnyObject, Selector, NSRect, NSView) -> Void
+        let inherited = unsafeBitCast(method_getImplementation(method), to: Draw.self)
+        let override: @convention(block) (AnyObject, NSRect, NSView) -> Void = { cell, frame, view in
+            NSGraphicsContext.saveGraphicsState()
+            var visible = frame
+            visible.origin.x += width
+            visible.size.width = max(0, visible.width - width)
+            NSBezierPath(rect: visible).addClip()
+            inherited(cell, selector, frame, view)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        class_addMethod(subclass, selector, imp_implementationWithBlock(override), method_getTypeEncoding(method))
+    }
+}
+
+/// A rounded-bezel text field whose text stops short of the trailing edge, so a control can sit inside it.
+private struct InsetSearchField: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    var trailingInset: CGFloat
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text, isFocused: $isFocused)
+    }
+
+    func makeNSView(context: Context) -> InsetTextField {
+        let field = InsetTextField()
+        field.placeholderString = "Search"
+        field.isBezeled = true
+        field.bezelStyle = .roundedBezel
+        field.isEditable = true
+        field.isSelectable = true
+        field.usesSingleLineMode = true
+        field.lineBreakMode = .byTruncatingTail
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.delegate = context.coordinator
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: InsetTextField, context: Context) {
+        context.coordinator.text = $text
+        context.coordinator.isFocused = $isFocused
+        if field.stringValue != text {
+            field.stringValue = text
+        }
+        if let cell = field.cell as? TrailingInsetCell, cell.trailingInset != trailingInset {
+            cell.trailingInset = trailingInset
+            field.needsDisplay = true
+        }
+        if isFocused, !context.coordinator.wasFocused, let window = field.window {
+            window.makeFirstResponder(field)
+        }
+        context.coordinator.wasFocused = isFocused
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var text: Binding<String>
+        var isFocused: Binding<Bool>
+        var wasFocused = false
+
+        init(text: Binding<String>, isFocused: Binding<Bool>) {
+            self.text = text
+            self.isFocused = isFocused
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            text.wrappedValue = field.stringValue
+        }
+
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            wasFocused = true
+            if !isFocused.wrappedValue { isFocused.wrappedValue = true }
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            wasFocused = false
+            if isFocused.wrappedValue { isFocused.wrappedValue = false }
+        }
+    }
+}
+
+private final class InsetTextField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { TrailingInsetCell.self }
+        set {}
+    }
+}
+
+private final class TrailingInsetCell: NSTextFieldCell {
+    var trailingInset: CGFloat = 0
+    private let leadingInset: CGFloat = 4
+
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        inset(super.drawingRect(forBounds: rect))
+    }
+
+    override func titleRect(forBounds rect: NSRect) -> NSRect {
+        inset(super.titleRect(forBounds: rect))
+    }
+
+    private func inset(_ rect: NSRect) -> NSRect {
+        var rect = rect
+        rect.origin.x += leadingInset
+        rect.size.width = max(0, rect.width - leadingInset - trailingInset)
+        return rect
+    }
+}
+
