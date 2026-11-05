@@ -3,7 +3,6 @@ import SwiftUI
 
 struct InspectorView: View {
     var game: Game?
-    var onPlay: (Game) -> Void
     var onReveal: (Game) -> Void
 
     @State private var facts: GameFacts?
@@ -35,11 +34,7 @@ struct InspectorView: View {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        HStack {
-                            Button("Play") { onPlay(game) }
-                                .buttonStyle(.borderedProminent)
-                            Button("Show in Finder") { onReveal(game) }
-                        }
+                        Button("Show in Finder") { onReveal(game) }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)

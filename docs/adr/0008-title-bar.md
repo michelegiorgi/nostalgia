@@ -2,7 +2,7 @@
 
 The title bar carries the controls, and the list starts right under it. There is no filter row inside the window.
 
-Search and the system filter sit at the trailing end of the main column, right before the inspector. Play and Settings belong to the inspector's toolbar and stay on its trailing edge. A blank toolbar item between the two groups is as wide as the inspector, minus the room Play and Settings take. Its width is measured from the window, so it follows the inspector when the column is resized. Leaving that item out pushes search and the filter over the inspector. Placing all four controls in one group moved Play and Settings out of the inspector, and that was rejected.
+Search and the system filter sit at the trailing end of the main column, right before the inspector. Play and Settings belong to the inspector's toolbar and stay on its trailing edge. Both are icons, `play.fill` and `gearshape`, with their name as the tooltip. A blank toolbar item between the two groups is as wide as the inspector, minus the room Play and Settings take. Its width is measured from the window, so it follows the inspector when the column is resized. Leaving that item out pushes search and the filter over the inspector. Placing all four controls in one group moved Play and Settings out of the inspector, and that was rejected.
 
 The system filter sits inside the search field, on its trailing side, with no border or background of its own. The field keeps the system rounded bezel and placeholder. Its text starts a few points in from the leading edge and stops before the menu.
 

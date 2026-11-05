@@ -71,15 +71,18 @@ struct ContentView: View {
         }
         .inspector(isPresented: .constant(true)) {
             InspectorView(game: selectedGame) { game in
-                model.launch(ids: [game.id])
-            } onReveal: { game in
                 model.reveal(ids: [game.id])
             }
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button("Play") { model.launchSelected() }
-                        .disabled(model.selection.isEmpty)
+                    Button {
+                        model.launchSelected()
+                    } label: {
+                        Image(systemName: "play.fill")
+                    }
+                    .help("Play")
+                    .disabled(model.selection.isEmpty)
                     SettingsLink {
                         Image(systemName: "gearshape")
                     }
