@@ -33,5 +33,13 @@ The column on the right of the window that shows the selected game.
 _Avoid_: sidebar, detail panel, scheda
 
 **Cover**:
-The box image shown for a game in the inspector.
+The box image shown for a game in the inspector and the grid.
 _Avoid_: thumbnail, artwork, boxart
+
+**Grid**:
+The layout that shows the library as covers with names, across the whole window, without the inspector.
+_Avoid_: gallery, tiles
+
+**List**:
+The default layout, a table of games next to the inspector.
+_Avoid_: table view, rows

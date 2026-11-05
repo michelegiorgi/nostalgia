@@ -1,8 +1,17 @@
 import AppKit
 import SwiftUI
 
+enum LibraryLayout: Hashable {
+    case grid
+    case list
+}
+
 struct ContentView: View {
     @Bindable var model: LibraryModel
+    @State private var layout = LibraryLayout.list
+    @State private var gridColumns = 1
+    @State private var layoutSwitches = 0
+    @State private var inspectorSliding = false
     @State private var searchFocused = false
     @State private var systemPickerWidth: CGFloat = 88
     @State private var sortOrder = [KeyPathComparator(\Game.title)]
@@ -20,13 +29,16 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            table
+            library
             Divider()
             statusBar
         }
         .frame(minWidth: 680, minHeight: 440)
         .navigationTitle("Nostalgia")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                layoutPicker
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 searchField
             }
@@ -44,18 +56,30 @@ struct ContentView: View {
             Text(model.launchError ?? "")
         }
         .background {
-            LaunchKeyMonitor(listClaim: listClaim, searchOwnsFocus: searchOwnsFocus) {
+            LaunchKeyMonitor(listClaim: listClaim, searchOwnsFocus: searchOwnsFocus, isGrid: layout == .grid) {
                 model.launchSelected()
-            } onArrow: { delta in
-                moveSelection(by: delta)
+            } onArrow: { arrow in
+                moveSelection(arrow)
             } onTableClick: {
                 searchFocused = false
             } onSearchClick: {
                 searchOwnsFocus = true
             } onInspectorWidth: { width in
-                guard abs(inspectorWidth - width) > 0.5 else { return }
+                guard layout == .list, !inspectorSliding, abs(inspectorWidth - width) > 0.5 else { return }
                 inspectorWidth = width
             }
+        }
+        .onChange(of: layout) { _, layout in
+            layoutSwitches += 1
+            let switchNumber = layoutSwitches
+            inspectorSliding = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                if layoutSwitches == switchNumber { inspectorSliding = false }
+            }
+            guard layout == .list else { return }
+            searchFocused = false
+            listClaim += 1
         }
         .onAppear {
             model.focusSearch = {
@@ -69,27 +93,49 @@ struct ContentView: View {
             searchFocused = false
             listClaim += 1
         }
-        .inspector(isPresented: .constant(true)) {
+        .inspector(isPresented: Binding(get: { layout == .list }, set: { _ in })) {
             InspectorView(game: selectedGame) { game in
                 model.reveal(ids: [game.id])
             }
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        model.launchSelected()
-                    } label: {
-                        Image(systemName: "play.fill")
-                    }
-                    .help("Play")
-                    .disabled(model.selection.isEmpty)
-                    SettingsLink {
-                        Image(systemName: "gearshape")
-                    }
-                    .help("Settings")
+                    playButton
+                    settingsLink
                 }
             }
         }
+    }
+
+    private var playButton: some View {
+        Button {
+            model.launchSelected()
+        } label: {
+            Image(systemName: "play.fill")
+        }
+        .help("Play")
+        .disabled(model.selection.isEmpty)
+    }
+
+    private var settingsLink: some View {
+        SettingsLink {
+            Image(systemName: "gearshape")
+        }
+        .help("Settings")
+    }
+
+    private var layoutPicker: some View {
+        Picker("Layout", selection: $layout.animation(.easeInOut(duration: 0.3))) {
+            Image(systemName: "square.grid.2x2")
+                .accessibilityLabel("Grid")
+                .tag(LibraryLayout.grid)
+            Image(systemName: "list.bullet")
+                .accessibilityLabel("List")
+                .tag(LibraryLayout.list)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .help("Layout")
     }
 
     private var searchField: some View {
@@ -126,11 +172,12 @@ struct ContentView: View {
     }
 
     /// Blank width between the system filter and Play. Play and Settings stay on the trailing edge of the sidebar.
+    /// In the grid it narrows to 1 point: at 0 the toolbar keeps the old width, and without the item search joins Play's group.
     @ToolbarContentBuilder
     private var inspectorInset: some ToolbarContent {
         let inset = ToolbarItem(placement: .primaryAction) {
             Color.clear
-                .frame(width: inspectorWidth)
+                .frame(width: layout == .list ? inspectorWidth : 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -141,21 +188,19 @@ struct ContentView: View {
         }
     }
 
-    private var table: some View {
+    private var library: some View {
         ZStack {
-            Table(displayed, selection: $model.selection, sortOrder: $sortOrder) {
-                TableColumn("Game", value: \.title)
-                TableColumn("System", value: \.systemTitle)
-                    .width(min: 120, ideal: 150)
-                TableColumn("Format", value: \.format)
-                    .width(min: 64, ideal: 80)
-            }
-            .tableStyle(.inset(alternatesRowBackgrounds: true))
-            .contextMenu(forSelectionType: Game.ID.self) { ids in
-                Button("Play") { model.launch(ids: ids) }
-                Button("Show in Finder") { model.reveal(ids: ids) }
-            } primaryAction: { ids in
-                model.launch(ids: ids)
+            switch layout {
+            case .list:
+                table
+            case .grid:
+                GameGrid(
+                    games: displayed,
+                    selection: $model.selection,
+                    columnCount: $gridColumns,
+                    onLaunch: { model.launch(ids: $0) },
+                    onReveal: { model.reveal(ids: $0) }
+                )
             }
 
             if displayed.isEmpty && !model.isScanning {
@@ -172,7 +217,33 @@ struct ContentView: View {
         }
     }
 
-    private func moveSelection(by delta: Int) -> Int? {
+    private var table: some View {
+        Table(displayed, selection: $model.selection, sortOrder: $sortOrder) {
+            TableColumn("Game", value: \.title)
+            TableColumn("System", value: \.systemTitle)
+                .width(min: 120, ideal: 150)
+            TableColumn("Format", value: \.format)
+                .width(min: 64, ideal: 80)
+        }
+        .tableStyle(.inset(alternatesRowBackgrounds: true))
+        .contextMenu(forSelectionType: Game.ID.self) { ids in
+            Button("Play") { model.launch(ids: ids) }
+            Button("Show in Finder") { model.reveal(ids: ids) }
+        } primaryAction: { ids in
+            model.launch(ids: ids)
+        }
+    }
+
+    /// Returns the newly selected row, or nil when the key is not a move in this layout.
+    private func moveSelection(_ arrow: ArrowKey) -> Int? {
+        let delta: Int
+        switch (layout, arrow) {
+        case (_, .up): delta = layout == .grid ? -gridColumns : -1
+        case (_, .down): delta = layout == .grid ? gridColumns : 1
+        case (.grid, .left): delta = -1
+        case (.grid, .right): delta = 1
+        case (.list, .left), (.list, .right): return nil
+        }
         let rows = displayed
         guard !rows.isEmpty else { return nil }
         let current = rows.firstIndex { model.selection.contains($0.id) } ?? -1
@@ -193,11 +264,19 @@ struct ContentView: View {
     }
 }
 
+enum ArrowKey {
+    case up
+    case down
+    case left
+    case right
+}
+
 private struct LaunchKeyMonitor: NSViewRepresentable {
     var listClaim: Int
     var searchOwnsFocus: Bool
+    var isGrid: Bool
     var onLaunch: () -> Void
-    var onArrow: (Int) -> Int?
+    var onArrow: (ArrowKey) -> Int?
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
     var onInspectorWidth: (CGFloat) -> Void
@@ -219,6 +298,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.onSearchClick = onSearchClick
         nsView.onInspectorWidth = onInspectorWidth
         nsView.searchOwnsFocus = searchOwnsFocus
+        nsView.isGrid = isGrid
         guard nsView.appliedClaim != listClaim else { return }
         nsView.appliedClaim = listClaim
         nsView.claimListFocus()
@@ -227,11 +307,12 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
 
 private final class LaunchKeyView: NSView {
     var onLaunch: () -> Void
-    var onArrow: (Int) -> Int?
+    var onArrow: (ArrowKey) -> Int?
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
     var onInspectorWidth: (CGFloat) -> Void
     var searchOwnsFocus = false
+    var isGrid = false
     var appliedClaim = 0
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -240,7 +321,7 @@ private final class LaunchKeyView: NSView {
 
     init(
         onLaunch: @escaping () -> Void,
-        onArrow: @escaping (Int) -> Int?,
+        onArrow: @escaping (ArrowKey) -> Int?,
         onTableClick: @escaping () -> Void,
         onSearchClick: @escaping () -> Void,
         onInspectorWidth: @escaping (CGFloat) -> Void
@@ -317,7 +398,7 @@ private final class LaunchKeyView: NSView {
 
     private func isToolbarInset(_ item: NSToolbarItem) -> Bool {
         guard let view = item.view, view.bounds.width > 80 else { return false }
-        return firstSubview(of: NSTextField.self, in: view) == nil
+        return firstSubview(of: NSControl.self, in: view) == nil
     }
 
     private func firstSubview<T: NSView>(of type: T.Type, in view: NSView) -> T? {
@@ -369,6 +450,11 @@ private final class LaunchKeyView: NSView {
         }
         if enclosingTextField(hit) != nil {
             onSearchClick()
+            return event
+        }
+        if isGrid, window?.firstResponder is NSTextView {
+            window?.makeFirstResponder(nil)
+            onTableClick()
         }
         return event
     }
@@ -381,9 +467,10 @@ private final class LaunchKeyView: NSView {
     private func handleKey(_ event: NSEvent) -> NSEvent? {
         guard event.window === window else { return event }
         if window?.firstResponder is NSTextView { return event }
-        if event.keyCode == 126 || event.keyCode == 125 {
-            let delta = event.keyCode == 126 ? -1 : 1
-            if let row = onArrow(delta), let table = findTable(in: window?.contentView) as? NSTableView {
+        let arrows: [UInt16: ArrowKey] = [126: .up, 125: .down, 123: .left, 124: .right]
+        if let arrow = arrows[event.keyCode] {
+            guard let row = onArrow(arrow) else { return arrow == .up || arrow == .down ? nil : event }
+            if let table = findTable(in: window?.contentView) as? NSTableView {
                 table.scrollRowToVisible(row)
             }
             return nil
