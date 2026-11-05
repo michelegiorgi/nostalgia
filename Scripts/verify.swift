@@ -70,8 +70,7 @@ func expect(_ system: GameSystem, path: String, arguments: [String], open: [Stri
         fputs("unexpected override: \(openArgs)\n", stderr)
         failed = true
     }
-    let wantsBatch = system == .gamecube || system == .wii
-    if openArgs.contains("--batch") != wantsBatch {
+    if openArgs.contains("--batch") {
         fputs("unexpected batch flag: \(openArgs)\n", stderr)
         failed = true
     }
@@ -98,14 +97,14 @@ expect(
 expect(
     .gamecube,
     path: "/Games/D.rvz",
-    arguments: ["--batch", "--exec=/Games/D.rvz"],
-    open: ["-a", "/Applications/Test.app", "--args", "--batch", "--exec=/Games/D.rvz"]
+    arguments: ["--exec=/Games/D.rvz"],
+    open: ["-a", "/Applications/Test.app", "--args", "--exec=/Games/D.rvz"]
 )
 expect(
     .wii,
     path: "/Games/E.iso",
-    arguments: ["--batch", "--exec=/Games/E.iso"],
-    open: ["-a", "/Applications/Test.app", "--args", "--batch", "--exec=/Games/E.iso"]
+    arguments: ["--exec=/Games/E.iso"],
+    open: ["-a", "/Applications/Test.app", "--args", "--exec=/Games/E.iso"]
 )
 
 let cueDir = FileManager.default.temporaryDirectory.appendingPathComponent("nostalgia-cue-\(UUID().uuidString)", isDirectory: true)
@@ -126,6 +125,192 @@ do {
     failed = true
 }
 try? FileManager.default.removeItem(at: cueDir)
+
+let fullScreen = LaunchDisplay.fullScreen(monitor: 2)
+let playstation = Game(path: "/Games/A.cue", title: "Game", system: .playstation)
+if Launcher.arguments(for: playstation, display: fullScreen) != ["-fullscreen", "--", "/Games/A.cue"] {
+    fputs("fullscreen args\n", stderr)
+    failed = true
+}
+let dolphin = Game(path: "/Games/D.rvz", title: "Game", system: .gamecube)
+let dolphinOpen = Launcher.openArguments(appPath: "/Applications/Test.app", game: dolphin, display: fullScreen)
+if dolphinOpen != ["-a", "/Applications/Test.app", "--args", "--batch", "--exec=/Games/D.rvz"]
+    || dolphinOpen.contains("-fullscreen") || dolphinOpen.contains("-nofullscreen") || dolphinOpen.contains("-nogui") || dolphinOpen.contains("-n") {
+    fputs("dolphin fullscreen flag: \(dolphinOpen)\n", stderr)
+    failed = true
+}
+let flycast = Game(path: "/Games/C.cdi", title: "Game", system: .dreamcast)
+let flycastOpen = Launcher.openArguments(appPath: "/Applications/Test.app", game: flycast, display: fullScreen)
+if flycastOpen != ["-a", "/Applications/Test.app", "/Games/C.cdi"] {
+    fputs("flycast fullscreen args: \(flycastOpen)\n", stderr)
+    failed = true
+}
+
+let magic = QtByteArray.unescape(#"\x1\xd9\xd0\xcb\0\x3\0\0"#)
+if magic != Data([0x01, 0xD9, 0xD0, 0xCB, 0x00, 0x03, 0x00, 0x00]) {
+    fputs("byte array magic: \(magic.map { String(format: "%02x", $0) }.joined())\n", stderr)
+    failed = true
+}
+let mixed = QtByteArray.unescape(#"\0\0\x1t"#)
+if mixed != Data([0x00, 0x00, 0x01, 0x74]) {
+    fputs("byte array mixed\n", stderr)
+    failed = true
+}
+
+let original = QtWindowGeometry(
+    frame: .init(x: 10, y: 20, width: 800, height: 600),
+    normal: .init(x: 10, y: 20, width: 800, height: 600),
+    screenNumber: 0,
+    maximized: 1,
+    fullScreen: 0,
+    screenWidth: 1440,
+    geometry: .init(x: 12, y: 24, width: 800, height: 600)
+)
+let encodedGeometry = original.encoded()
+func storedInt(_ data: Data, _ offset: Int) -> Int32 {
+    data.subdata(in: offset..<offset + 4).withUnsafeBytes { Int32(bigEndian: $0.loadUnaligned(as: Int32.self)) }
+}
+// QRect is left, top, inclusive right, inclusive bottom. The third field is not the width.
+if storedInt(encodedGeometry, 16) != 10 + 800 - 1 || storedInt(encodedGeometry, 20) != 20 + 600 - 1 {
+    fputs("geometry stores width where Qt reads the right edge\n", stderr)
+    failed = true
+}
+guard QtWindowGeometry(data: encodedGeometry) == original else {
+    fputs("geometry roundtrip\n", stderr)
+    exit(1)
+}
+let monitor = MonitorFrame(
+    number: 2,
+    originX: -1880,
+    originY: 40,
+    width: 1920,
+    height: 1080,
+    screenX: -1920,
+    screenY: 0
+)
+guard let moved = DisplayConfig.placeGeometry(original.encoded().base64EncodedString(), on: monitor, fullScreen: true),
+      let movedData = Data(base64Encoded: moved),
+      let movedGeometry = QtWindowGeometry(data: movedData) else {
+    fputs("geometry place\n", stderr)
+    exit(1)
+}
+if movedGeometry.screenNumber != 1 || movedGeometry.fullScreen != 1 || movedGeometry.frame.x != -1880 || movedGeometry.screenWidth != 1920 {
+    fputs("geometry fields \(movedGeometry)\n", stderr)
+    failed = true
+}
+let escaped = "@ByteArray(\(QtByteArray.escape(original.encoded())))"
+guard let placedEscaped = DisplayConfig.placeGeometry(escaped, on: nil, fullScreen: false),
+      placedEscaped.hasPrefix("@ByteArray("),
+      let cleared = QtWindowGeometry(data: QtByteArray.unescape(String(placedEscaped.dropFirst("@ByteArray(".count).dropLast()))) else {
+    fputs("geometry escape\n", stderr)
+    exit(1)
+}
+if cleared.fullScreen != 0 || cleared.frame.x != 10 || cleared.maximized != 1 {
+    fputs("geometry clear fullscreen\n", stderr)
+    failed = true
+}
+
+let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+let installed = [
+    home.appendingPathComponent("PCSX2/inis/PCSX2.ini").path: ("UI", "MainWindowGeometry"),
+    home.appendingPathComponent("Dolphin/Config/Qt.ini").path: ("mainwindow", "geometry"),
+]
+for (path, sectionKey) in installed {
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+    let stored = INIFile.parse(text).values(section: sectionKey.0, key: sectionKey.1).first
+    if let stored, DisplayConfig.placeGeometry(stored, on: monitor, fullScreen: true) == nil {
+        fputs("installed geometry did not parse: \(path)\n", stderr)
+        failed = true
+    }
+}
+
+let support = FileManager.default.temporaryDirectory.appendingPathComponent("nostalgia-display-\(UUID().uuidString)", isDirectory: true)
+do {
+    try FileManager.default.createDirectory(at: support.appendingPathComponent("DuckStation"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: support.appendingPathComponent("PCSX2").appendingPathComponent("inis"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: support.appendingPathComponent("Flycast"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: support.appendingPathComponent("Dolphin").appendingPathComponent("Config"), withIntermediateDirectories: true)
+    try "[Main]\nStartFullscreen = false\nMainWindowX = 10\n\n[UI]\nMainWindowX = 20\nMainWindowY = 30\nMainWindowWidth = 900\nMainWindowHeight = 700\n".write(to: support.appendingPathComponent("DuckStation").appendingPathComponent("settings.ini"), atomically: true, encoding: .utf8)
+    try "[UI]\nStartFullscreen = false\nMainWindowGeometry = \(original.encoded().base64EncodedString())\n".write(to: support.appendingPathComponent("PCSX2").appendingPathComponent("inis").appendingPathComponent("PCSX2.ini"), atomically: true, encoding: .utf8)
+    try "[window]\nfullscreen = no\nleft = 10\n".write(to: support.appendingPathComponent("Flycast").appendingPathComponent("emu.cfg"), atomically: true, encoding: .utf8)
+    try "[Core]\nSIDevice0 = 6\n".write(to: support.appendingPathComponent("Dolphin").appendingPathComponent("Config").appendingPathComponent("Dolphin.ini"), atomically: true, encoding: .utf8)
+    try "[mainwindow]\ngeometry=\(escaped)\n[renderwidget]\ngeometry=\(escaped)\n".write(to: support.appendingPathComponent("Dolphin").appendingPathComponent("Config").appendingPathComponent("Qt.ini"), atomically: true, encoding: .utf8)
+
+    DisplayConfig.apply(emulator: .duckstation, display: fullScreen, monitor: monitor, supportRoot: support)
+    DisplayConfig.apply(emulator: .pcsx2, display: fullScreen, monitor: monitor, supportRoot: support)
+    DisplayConfig.apply(emulator: .flycast, display: fullScreen, monitor: monitor, supportRoot: support)
+    DisplayConfig.apply(emulator: .dolphin, display: fullScreen, monitor: monitor, supportRoot: support)
+
+    let duck = INIFile.parse(try String(contentsOf: support.appendingPathComponent("DuckStation").appendingPathComponent("settings.ini"), encoding: .utf8))
+    if duck.values(section: "Main", key: "StartFullscreen") != ["true"]
+        || !duck.values(section: "Main", key: "MainWindowX").isEmpty
+        || duck.values(section: "UI", key: "MainWindowX") != ["-1880"]
+        || duck.values(section: "UI", key: "MainWindowWidth") != ["900"] {
+        fputs("duckstation display\n", stderr)
+        failed = true
+    }
+    let dolphinQt = INIFile.parse(try String(contentsOf: support.appendingPathComponent("Dolphin").appendingPathComponent("Config").appendingPathComponent("Qt.ini"), encoding: .utf8))
+    let dolphinGeometry = dolphinQt.values(section: "mainwindow", key: "geometry").first ?? ""
+    let dolphinInner = dolphinGeometry.hasPrefix("@ByteArray(")
+        ? String(dolphinGeometry.dropFirst("@ByteArray(".count).dropLast())
+        : dolphinGeometry
+    if let parsed = QtWindowGeometry(data: QtByteArray.unescape(dolphinInner)) {
+        if parsed.fullScreen != 0 || parsed.screenNumber != 1 || parsed.frame.x != -1880
+            || parsed.frame.y != 40 || parsed.frame.width != 640 || parsed.frame.height != 480
+            || parsed.screenWidth != 1920 {
+            fputs("dolphin geometry \(parsed)\n", stderr)
+            failed = true
+        }
+    } else {
+        fputs("dolphin geometry missing\n", stderr)
+        failed = true
+    }
+    let fly = INIFile.parse(try String(contentsOf: support.appendingPathComponent("Flycast").appendingPathComponent("emu.cfg"), encoding: .utf8))
+    if fly.values(section: "window", key: "fullscreen") != ["yes"] || fly.values(section: "window", key: "left") != ["-1880"] {
+        fputs("flycast display\n", stderr)
+        failed = true
+    }
+    let dolphinIni = INIFile.parse(try String(contentsOf: support.appendingPathComponent("Dolphin").appendingPathComponent("Config").appendingPathComponent("Dolphin.ini"), encoding: .utf8))
+    if dolphinIni.values(section: "Display", key: "Fullscreen") != ["True"]
+        || dolphinIni.values(section: "Display", key: "RenderToMain") != ["False"]
+        || dolphinIni.values(section: "Core", key: "SIDevice0") != ["6"] {
+        fputs("dolphin display\n", stderr)
+        failed = true
+    }
+
+    DisplayConfig.apply(emulator: .duckstation, display: .window, monitor: nil, supportRoot: support)
+    DisplayConfig.apply(emulator: .flycast, display: .window, monitor: nil, supportRoot: support)
+    DisplayConfig.apply(emulator: .dolphin, display: .window, monitor: nil, supportRoot: support)
+    let duckWindow = INIFile.parse(try String(contentsOf: support.appendingPathComponent("DuckStation").appendingPathComponent("settings.ini"), encoding: .utf8))
+    if duckWindow.values(section: "Main", key: "StartFullscreen") != ["false"] || duckWindow.values(section: "UI", key: "MainWindowX") != ["-1880"] {
+        fputs("window keeps origin\n", stderr)
+        failed = true
+    }
+    let flyWindow = INIFile.parse(try String(contentsOf: support.appendingPathComponent("Flycast").appendingPathComponent("emu.cfg"), encoding: .utf8))
+    if flyWindow.values(section: "window", key: "fullscreen") != ["no"] {
+        fputs("flycast window\n", stderr)
+        failed = true
+    }
+    let dolphinWindowQt = INIFile.parse(try String(contentsOf: support.appendingPathComponent("Dolphin").appendingPathComponent("Config").appendingPathComponent("Qt.ini"), encoding: .utf8))
+    let dolphinWindowGeometry = dolphinWindowQt.values(section: "mainwindow", key: "geometry").first ?? ""
+    let dolphinWindowInner = dolphinWindowGeometry.hasPrefix("@ByteArray(")
+        ? String(dolphinWindowGeometry.dropFirst("@ByteArray(".count).dropLast())
+        : dolphinWindowGeometry
+    if QtWindowGeometry(data: QtByteArray.unescape(dolphinWindowInner))?.fullScreen != 0 {
+        fputs("dolphin window clears fullscreen\n", stderr)
+        failed = true
+    }
+    let dolphinWindowIni = INIFile.parse(try String(contentsOf: support.appendingPathComponent("Dolphin").appendingPathComponent("Config").appendingPathComponent("Dolphin.ini"), encoding: .utf8))
+    if dolphinWindowIni.values(section: "Display", key: "Fullscreen") != ["False"]
+        || dolphinWindowIni.values(section: "Display", key: "RenderToMain") != ["True"] {
+        fputs("dolphin window display\n", stderr)
+        failed = true
+    }
+} catch {
+    fputs("display config: \(error)\n", stderr)
+    failed = true
+}
+try? FileManager.default.removeItem(at: support)
 
 if failed {
     exit(1)

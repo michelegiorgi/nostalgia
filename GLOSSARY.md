@@ -32,6 +32,10 @@ _Avoid_: catalog, collection
 The column on the right of the window that shows the selected game.
 _Avoid_: sidebar, detail panel, scheda
 
+**Display**:
+How a game is shown when it starts: a window, or full screen on one monitor. The monitors are numbered from the display that shows the menu bar, and the choice stays until it is changed.
+_Avoid_: video mode, screen mode
+
 **Cover**:
 The box image shown for a game in the inspector and the grid.
 _Avoid_: thumbnail, artwork, boxart

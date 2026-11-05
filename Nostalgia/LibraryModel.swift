@@ -5,6 +5,7 @@ import Observation
 @Observable
 final class LibraryModel {
     private static let defaultsKey = "nostalgia.librarySettings"
+    private static let displayKey = "nostalgia.launchDisplay"
 
     private(set) var games: [Game] = []
     private(set) var settings: LibrarySettings
@@ -13,11 +14,13 @@ final class LibraryModel {
     var selection: Set<Game.ID> = []
     private(set) var isScanning = false
     var launchError: String?
+    var launchDisplay: LaunchDisplay
     var focusSearch: () -> Void = {}
 
     private var scanGeneration = UUID()
 
     init() {
+        launchDisplay = LaunchDisplay(stored: UserDefaults.standard.string(forKey: Self.displayKey))
         if let saved = Self.loadSaved() {
             settings = saved
         } else {
@@ -119,6 +122,11 @@ final class LibraryModel {
         reveal(ids: selection)
     }
 
+    func setLaunchDisplay(_ display: LaunchDisplay) {
+        launchDisplay = display
+        UserDefaults.standard.set(display.stored, forKey: Self.displayKey)
+    }
+
     func reveal(ids: Set<Game.ID>) {
         let urls = games.filter { ids.contains($0.id) }.map(\.url)
         guard !urls.isEmpty else { return }
@@ -131,10 +139,13 @@ final class LibraryModel {
 
     private func launch(_ game: Game) {
         let appPath = settings.appPath(for: game.system.emulator)
+        let screens = MonitorFrame.connected()
+        let display = launchDisplay.resolved(screenCount: screens.count)
+        let monitor = screens.first { $0.number == display.monitorNumber }
         Task {
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    try Launcher.launch(appPath: appPath, game: game)
+                    try Launcher.launch(appPath: appPath, game: game, display: display, monitor: monitor)
                 }.value
             } catch {
                 launchError = error.localizedDescription

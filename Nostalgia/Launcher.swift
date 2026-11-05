@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 enum LaunchError: LocalizedError, Sendable {
@@ -49,6 +50,80 @@ enum CueSheet {
     }
 }
 
+/// Window, or full screen on a monitor. Monitor 1 is the display that shows the menu bar.
+enum LaunchDisplay: Hashable, Sendable {
+    case window
+    case fullScreen(monitor: Int)
+
+    init(stored: String?) {
+        guard let stored, let monitor = Int(stored), monitor >= 1 else {
+            self = .window
+            return
+        }
+        self = .fullScreen(monitor: monitor)
+    }
+
+    var stored: String {
+        switch self {
+        case .window: "window"
+        case .fullScreen(let monitor): String(monitor)
+        }
+    }
+
+    var monitorNumber: Int? {
+        if case .fullScreen(let monitor) = self { return monitor }
+        return nil
+    }
+
+    func resolved(screenCount: Int) -> LaunchDisplay {
+        switch self {
+        case .window:
+            .window
+        case .fullScreen(let monitor):
+            monitor >= 1 && monitor <= screenCount ? self : .window
+        }
+    }
+}
+
+/// A connected monitor, in the same order as `NSScreen.screens`, with a window origin the emulators understand.
+struct MonitorFrame: Identifiable, Hashable, Sendable {
+    var number: Int
+    var name: String = ""
+    var originX: Int
+    var originY: Int
+    var width: Int
+    var height: Int
+    /// Top-left of the display, in the same coordinates as the window origin.
+    var screenX: Int = 0
+    var screenY: Int = 0
+
+    var id: Int { number }
+
+    var menuTitle: String {
+        name.isEmpty ? "Full Screen Monitor \(number)" : "Full Screen Monitor \(number), \(name)"
+    }
+
+    @MainActor
+    static func connected() -> [MonitorFrame] {
+        let screens = NSScreen.screens
+        guard let primary = screens.first else { return [] }
+        return screens.enumerated().map { offset, screen in
+            let frame = screen.frame
+            let margin: CGFloat = 48
+            return MonitorFrame(
+                number: offset + 1,
+                name: screen.localizedName,
+                originX: Int((frame.minX + margin).rounded()),
+                originY: Int((primary.frame.maxY - frame.maxY + margin).rounded()),
+                width: Int(frame.width.rounded()),
+                height: Int(frame.height.rounded()),
+                screenX: Int(frame.minX.rounded()),
+                screenY: Int((primary.frame.maxY - frame.maxY).rounded())
+            )
+        }
+    }
+}
+
 enum Launcher {
     static func bootPath(for game: Game) -> String {
         guard game.system == .playstation2, game.url.pathExtension.lowercased() == "cue" else {
@@ -57,33 +132,48 @@ enum Launcher {
         return CueSheet.primaryImage(forCue: game.path) ?? game.path
     }
 
-    static func arguments(for game: Game) -> [String] {
+    static func arguments(for game: Game, display: LaunchDisplay = .window) -> [String] {
         let path = bootPath(for: game)
         switch game.system.emulator {
         case .duckstation, .pcsx2:
-            return ["--", path]
+            var args: [String] = []
+            if case .fullScreen = display { args.append("-fullscreen") }
+            args.append(contentsOf: ["--", path])
+            return args
         case .flycast:
             return [path]
         case .dolphin:
-            return ["--batch", "--exec=\(path)"]
+            // Full screen is Dolphin's own fullscreen of the render widget.
+            // --batch keeps the main window, and its toolbar, off the display.
+            if case .fullScreen = display {
+                return ["--batch", "--exec=\(path)"]
+            }
+            return ["--exec=\(path)"]
         }
     }
 
-    static func openArguments(appPath: String, game: Game) -> [String] {
+    static func openArguments(appPath: String, game: Game, display: LaunchDisplay = .window) -> [String] {
         // Flycast on macOS discards argv and only loads documents delivered through openFile:.
         if game.system.emulator == .flycast {
             return ["-a", appPath, bootPath(for: game)]
         }
-        return ["-a", appPath, "--args"] + arguments(for: game)
+        return ["-a", appPath, "--args"] + arguments(for: game, display: display)
     }
 
-    static func launch(appPath: String?, game: Game) throws {
+    static func launch(
+        appPath: String?,
+        game: Game,
+        display: LaunchDisplay = .window,
+        monitor: MonitorFrame? = nil
+    ) throws {
         guard let appPath, !appPath.isEmpty, FileManager.default.fileExists(atPath: appPath) else {
             throw LaunchError.missingApp(game.system.emulator.displayName)
         }
+        let resolved = monitor == nil && display.monitorNumber != nil ? LaunchDisplay.window : display
+        DisplayConfig.apply(emulator: game.system.emulator, display: resolved, monitor: monitor)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = openArguments(appPath: appPath, game: game)
+        process.arguments = openArguments(appPath: appPath, game: game, display: resolved)
         let stderr = Pipe()
         process.standardError = stderr
         process.standardOutput = Pipe()
@@ -93,5 +183,417 @@ enum Launcher {
             let data = stderr.fileHandleForReading.readDataToEndOfFile()
             throw LaunchError.failed(String(data: data, encoding: .utf8) ?? "")
         }
+    }
+}
+
+enum DisplayConfig {
+    static func apply(
+        emulator: Emulator,
+        display: LaunchDisplay,
+        monitor: MonitorFrame?,
+        supportRoot: URL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library")
+            .appendingPathComponent("Application Support")
+    ) {
+        let fullScreen = monitor != nil && display.monitorNumber != nil
+        let placed = fullScreen ? monitor : nil
+        switch emulator {
+        case .duckstation:
+            rewrite("DuckStation", "settings.ini", supportRoot: supportRoot) { text in
+                // The window origin lives in UI. Main only records StartFullscreen.
+                var text = removeKeys(
+                    ["MainWindowX", "MainWindowY", "MainWindowMaximized"],
+                    in: text,
+                    section: "Main"
+                )
+                text = setValues(in: text, section: "Main", values: [
+                    "StartFullscreen": fullScreen ? "true" : "false",
+                ])
+                if let placed {
+                    let parsed = INIFile.parse(text)
+                    let width = Int(parsed.values(section: "UI", key: "MainWindowWidth").first ?? "") ?? 960
+                    let height = Int(parsed.values(section: "UI", key: "MainWindowHeight").first ?? "") ?? 720
+                    text = setValues(in: text, section: "UI", values: [
+                        "MainWindowX": String(placed.originX),
+                        "MainWindowY": String(placed.originY),
+                        "MainWindowMaximized": "false",
+                        "MainWindowWidth": String(min(max(width, 320), max(320, placed.width - 96))),
+                        "MainWindowHeight": String(min(max(height, 240), max(240, placed.height - 160))),
+                    ])
+                }
+                return text
+            }
+        case .pcsx2:
+            rewrite("PCSX2", "inis", "PCSX2.ini", supportRoot: supportRoot) { text in
+                var values = ["StartFullscreen": fullScreen ? "true" : "false"]
+                if let current = INIFile.parse(text).values(section: "UI", key: "MainWindowGeometry").first,
+                   let geometry = placeGeometry(current, on: placed, fullScreen: fullScreen) {
+                    values["MainWindowGeometry"] = geometry
+                }
+                return setValues(in: text, section: "UI", values: values)
+            }
+        case .flycast:
+            rewrite("Flycast", "emu.cfg", supportRoot: supportRoot) { text in
+                var values = ["fullscreen": fullScreen ? "yes" : "no"]
+                if let placed {
+                    values["left"] = String(placed.originX)
+                    values["top"] = String(placed.originY)
+                    values["maximized"] = "no"
+                    values["width"] = String(min(960, max(320, placed.width - 96)))
+                    values["height"] = String(min(720, max(240, placed.height - 160)))
+                }
+                return setValues(in: text, section: "window", values: values)
+            }
+        case .dolphin:
+            // Full screen restores a 640 by 480 render widget on the chosen monitor,
+            // then Dolphin's own Fullscreen flag fills that monitor with the game.
+            rewrite("Dolphin", "Config", "Dolphin.ini", supportRoot: supportRoot) { text in
+                setValues(in: text, section: "Display", values: [
+                    "Fullscreen": fullScreen ? "True" : "False",
+                    "RenderToMain": fullScreen ? "False" : "True",
+                ])
+            }
+            rewrite("Dolphin", "Config", "Qt.ini", supportRoot: supportRoot) { text in
+                var text = text
+                for section in ["mainwindow", "renderwidget"] {
+                    guard let current = INIFile.parse(text).values(section: section, key: "geometry").first else { continue }
+                    guard let geometry = placeGeometry(
+                        current,
+                        on: placed,
+                        fullScreen: false,
+                        size: placed == nil ? nil : (width: 640, height: 480)
+                    ) else { continue }
+                    text = setValues(in: text, section: section, values: ["geometry": geometry])
+                }
+                return text
+            }
+        }
+    }
+
+    static func setValues(in text: String, section: String, values: [String: String]) -> String {
+        let newline = text.contains("\r\n") ? "\r\n" : "\n"
+        let ended = text.hasSuffix("\n")
+        var lines = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+
+        func headerName(_ line: String) -> String? {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("["), trimmed.hasSuffix("]"), trimmed.count >= 3 else { return nil }
+            return String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+
+        var start: Int?
+        var end: Int?
+        for index in lines.indices {
+            guard let name = headerName(lines[index]) else { continue }
+            if start != nil, end == nil {
+                end = index
+                break
+            }
+            if start == nil, name.caseInsensitiveCompare(section) == .orderedSame {
+                start = index + 1
+            }
+        }
+        if start != nil, end == nil { end = lines.count }
+
+        if let start, let end {
+            var replaced = Set<String>()
+            for index in start..<end {
+                let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
+                guard let separator = trimmed.firstIndex(of: "=") else { continue }
+                let fileKey = trimmed[..<separator].trimmingCharacters(in: .whitespaces)
+                guard let key = values.keys.first(where: { $0.caseInsensitiveCompare(fileKey) == .orderedSame }),
+                      let value = values[key] else { continue }
+                lines[index] = "\(fileKey) = \(value)"
+                replaced.insert(key)
+            }
+            let missing = values.keys.filter { !replaced.contains($0) }.sorted()
+            lines.insert(contentsOf: missing.compactMap { key in values[key].map { "\(key) = \($0)" } }, at: end)
+        } else {
+            if lines.last?.isEmpty == false { lines.append("") }
+            lines.append("[\(section)]")
+            for key in values.keys.sorted() {
+                if let value = values[key] { lines.append("\(key) = \(value)") }
+            }
+        }
+
+        var result = lines.joined(separator: newline)
+        if ended, !result.hasSuffix(newline) { result += newline }
+        return result
+    }
+
+    static func removeKeys(_ keys: [String], in text: String, section: String) -> String {
+        let newline = text.contains("\r\n") ? "\r\n" : "\n"
+        let ended = text.hasSuffix("\n")
+        var lines = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+        var inside = false
+        lines.removeAll { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("["), trimmed.hasSuffix("]"), trimmed.count >= 3 {
+                let name = String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+                inside = name.caseInsensitiveCompare(section) == .orderedSame
+                return false
+            }
+            guard inside, let separator = trimmed.firstIndex(of: "=") else { return false }
+            let key = trimmed[..<separator].trimmingCharacters(in: .whitespaces)
+            return keys.contains { $0.caseInsensitiveCompare(key) == .orderedSame }
+        }
+        var result = lines.joined(separator: newline)
+        if ended, !result.hasSuffix(newline) { result += newline }
+        return result
+    }
+
+    static func placeGeometry(
+        _ stored: String,
+        on monitor: MonitorFrame?,
+        fullScreen: Bool,
+        size: (width: Int, height: Int)? = nil
+    ) -> String? {
+        let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        let quoted = trimmed.count >= 2 && trimmed.hasPrefix("\"") && trimmed.hasSuffix("\"")
+        let body = quoted ? String(trimmed.dropFirst().dropLast()) : trimmed
+        let data: Data
+        let byteArray: Bool
+        if body.hasPrefix("@ByteArray("), body.hasSuffix(")") {
+            let inner = String(body.dropFirst("@ByteArray(".count).dropLast())
+            data = QtByteArray.unescape(inner)
+            byteArray = true
+        } else if let decoded = Data(base64Encoded: body) {
+            data = decoded
+            byteArray = false
+        } else {
+            return nil
+        }
+        guard var geometry = QtWindowGeometry(data: data) else { return nil }
+        geometry.place(on: monitor, fullScreen: fullScreen, size: size)
+        let encoded = geometry.encoded()
+        let value = byteArray
+            ? "@ByteArray(\(QtByteArray.escape(encoded)))"
+            : encoded.base64EncodedString()
+        return quoted ? "\"\(value)\"" : value
+    }
+
+    private static func rewrite(
+        _ parts: String...,
+        supportRoot: URL,
+        _ transform: (String) -> String
+    ) {
+        let url = parts.reduce(supportRoot) { $0.appendingPathComponent($1) }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let updated = transform(text)
+        guard updated != text else { return }
+        try? updated.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+enum QtByteArray {
+    static func unescape(_ source: String) -> Data {
+        var bytes: [UInt8] = []
+        var index = source.startIndex
+        while index < source.endIndex {
+            if source[index] != "\\" {
+                if let ascii = source[index].asciiValue {
+                    bytes.append(ascii)
+                }
+                index = source.index(after: index)
+                continue
+            }
+            let mark = source.index(after: index)
+            if mark == source.endIndex { break }
+            let escaped = source[mark]
+            if escaped == "x" {
+                var value = 0
+                var cursor = source.index(after: mark)
+                var digits = 0
+                while digits < 2, cursor < source.endIndex, let hex = hexDigit(source[cursor]) {
+                    value = (value << 4) + hex
+                    cursor = source.index(after: cursor)
+                    digits += 1
+                }
+                if digits > 0 { bytes.append(UInt8(value)) }
+                index = digits > 0 ? cursor : source.index(after: mark)
+                continue
+            }
+            if let octal = octalDigit(escaped) {
+                var value = octal
+                var cursor = source.index(after: mark)
+                var count = 1
+                while count < 3, cursor < source.endIndex, let more = octalDigit(source[cursor]) {
+                    value = value * 8 + more
+                    cursor = source.index(after: cursor)
+                    count += 1
+                }
+                bytes.append(UInt8(value))
+                index = cursor
+                continue
+            }
+            let simple: UInt8?
+            switch escaped {
+            case "a": simple = 0x07
+            case "b": simple = 0x08
+            case "f": simple = 0x0C
+            case "n": simple = 0x0A
+            case "r": simple = 0x0D
+            case "t": simple = 0x09
+            case "v": simple = 0x0B
+            case "\"", "'", "\\", "?": simple = escaped.asciiValue
+            default: simple = nil
+            }
+            if let simple { bytes.append(simple) }
+            index = source.index(after: mark)
+        }
+        return Data(bytes)
+    }
+
+    static func escape(_ data: Data) -> String {
+        data.map { String(format: "\\x%02x", $0) }.joined()
+    }
+
+    private static func hexDigit(_ character: Character) -> Int? {
+        guard let ascii = character.asciiValue else { return nil }
+        switch ascii {
+        case 48...57: return Int(ascii - 48)
+        case 65...70: return Int(ascii - 55)
+        case 97...102: return Int(ascii - 87)
+        default: return nil
+        }
+    }
+
+    private static func octalDigit(_ character: Character) -> Int? {
+        guard let ascii = character.asciiValue, (48...55).contains(ascii) else { return nil }
+        return Int(ascii - 48)
+    }
+}
+
+struct QtWindowGeometry: Equatable {
+    struct Rect: Equatable {
+        var x: Int32
+        var y: Int32
+        var width: Int32
+        var height: Int32
+    }
+
+    var frame: Rect
+    var normal: Rect
+    var screenNumber: Int32
+    var maximized: UInt8
+    var fullScreen: UInt8
+    var screenWidth: Int32
+    var geometry: Rect
+
+    init(
+        frame: Rect,
+        normal: Rect,
+        screenNumber: Int32,
+        maximized: UInt8,
+        fullScreen: UInt8,
+        screenWidth: Int32,
+        geometry: Rect
+    ) {
+        self.frame = frame
+        self.normal = normal
+        self.screenNumber = screenNumber
+        self.maximized = maximized
+        self.fullScreen = fullScreen
+        self.screenWidth = screenWidth
+        self.geometry = geometry
+    }
+
+    init?(data: Data) {
+        guard data.count >= 66 else { return nil }
+        var cursor = 0
+        func int32() -> Int32 {
+            let value = data.subdata(in: cursor..<cursor + 4).withUnsafeBytes {
+                Int32(bigEndian: $0.loadUnaligned(as: Int32.self))
+            }
+            cursor += 4
+            return value
+        }
+        func byte() -> UInt8 {
+            let value = data[cursor]
+            cursor += 1
+            return value
+        }
+        func rect() -> Rect {
+            let x = int32()
+            let y = int32()
+            let right = int32()
+            let bottom = int32()
+            return Rect(x: x, y: y, width: right - x + 1, height: bottom - y + 1)
+        }
+        guard int32() == 0x1D9D0CB, int32() >> 16 == 3 else { return nil }
+        frame = rect()
+        normal = rect()
+        screenNumber = int32()
+        maximized = byte()
+        fullScreen = byte()
+        screenWidth = int32()
+        geometry = rect()
+    }
+
+    func encoded() -> Data {
+        var data = Data()
+        func int32(_ value: Int32) {
+            var big = value.bigEndian
+            withUnsafeBytes(of: &big) { data.append(contentsOf: $0) }
+        }
+        func rect(_ rect: Rect) {
+            // QRect is stored as left, top, right, bottom. Right and bottom are inclusive.
+            int32(rect.x)
+            int32(rect.y)
+            int32(rect.x + rect.width - 1)
+            int32(rect.y + rect.height - 1)
+        }
+        int32(0x1D9D0CB)
+        int32(Int32(3 << 16))
+        rect(frame)
+        rect(normal)
+        int32(screenNumber)
+        data.append(maximized)
+        data.append(fullScreen)
+        int32(screenWidth)
+        rect(geometry)
+        return data
+    }
+
+    mutating func place(
+        on monitor: MonitorFrame?,
+        fullScreen: Bool,
+        size: (width: Int, height: Int)? = nil
+    ) {
+        if let monitor {
+            frame = moved(frame, to: monitor, size: size)
+            normal = moved(normal, to: monitor, size: size)
+            geometry = moved(geometry, to: monitor, size: size)
+            screenNumber = Int32(monitor.number - 1)
+            screenWidth = Int32(monitor.width)
+            maximized = 0
+        }
+        self.fullScreen = fullScreen ? 1 : 0
+    }
+
+    private func moved(
+        _ rect: Rect,
+        to monitor: MonitorFrame,
+        size: (width: Int, height: Int)?
+    ) -> Rect {
+        var rect = rect
+        rect.x = Int32(monitor.originX)
+        rect.y = Int32(monitor.originY)
+        if let size {
+            rect.width = Int32(min(max(size.width, 1), monitor.width))
+            rect.height = Int32(min(max(size.height, 1), monitor.height))
+            return rect
+        }
+        let maxWidth = Int32(max(320, monitor.width - 96))
+        let maxHeight = Int32(max(240, monitor.height - 160))
+        if rect.width <= 0 || rect.width > maxWidth { rect.width = min(Int32(960), maxWidth) }
+        if rect.height <= 0 || rect.height > maxHeight { rect.height = min(Int32(720), maxHeight) }
+        return rect
     }
 }

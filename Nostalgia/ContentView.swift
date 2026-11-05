@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 enum LibraryLayout: Hashable {
@@ -18,6 +19,7 @@ struct ContentView: View {
     @State private var listClaim = 0
     @State private var searchOwnsFocus = false
     @State private var inspectorWidth: CGFloat = 320
+    @State private var monitors = MonitorFrame.connected()
 
     private var displayed: [Game] {
         model.filteredGames.sorted(using: sortOrder)
@@ -82,10 +84,14 @@ struct ContentView: View {
             listClaim += 1
         }
         .onAppear {
+            monitors = MonitorFrame.connected()
             model.focusSearch = {
                 searchOwnsFocus = true
                 searchFocused = true
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            monitors = MonitorFrame.connected()
         }
         .task(id: model.isScanning) {
             guard !model.isScanning, model.selection.isEmpty, let first = displayed.first else { return }
@@ -101,6 +107,7 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     playButton
+                    displayMenu
                     settingsLink
                 }
             }
@@ -115,6 +122,37 @@ struct ContentView: View {
         }
         .help("Play")
         .disabled(model.selection.isEmpty)
+    }
+
+    private var displayMenu: some View {
+        Menu {
+            Picker("Display", selection: displaySelection) {
+                Text("Window").tag(LaunchDisplay.window)
+                ForEach(monitors) { monitor in
+                    Text(monitor.menuTitle)
+                        .tag(LaunchDisplay.fullScreen(monitor: monitor.number))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .frame(width: 14, height: 16)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Display")
+        .accessibilityLabel("Display")
+    }
+
+    private var displaySelection: Binding<LaunchDisplay> {
+        Binding(
+            get: { model.launchDisplay.resolved(screenCount: monitors.count) },
+            set: { model.setLaunchDisplay($0) }
+        )
     }
 
     private var settingsLink: some View {
