@@ -366,8 +366,16 @@ private final class LaunchKeyView: NSView {
     }
     var searchOwnsFocus = false
     var isGrid = false {
-        didSet { if isGrid != oldValue { fitTitlebarBackground() } }
+        didSet {
+            if isGrid != oldValue {
+                fitTitlebarBackground()
+                holdToolbarGlass()
+            }
+        }
     }
+    private weak var heldGlassLayer: CALayer?
+    private var savedGlassActions: [String: any CAAction]?
+    private var glassHoldGeneration = 0
     private var hiddenTitlebarBackgrounds: [NSView] = []
     var appliedClaim = 0
     private var monitors: [Any] = []
@@ -469,6 +477,43 @@ private final class LaunchKeyView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
             self?.hideMainTitlebarBackground()
         }
+    }
+
+    /// Switching layouts makes the toolbar's glass container crossfade every group, which reads as a blink.
+    /// While the layout switches, the container's effects layer runs no implicit transition, so the groups stay put.
+    private func holdToolbarGlass() {
+        guard let effects = toolbarGlassEffectsLayer() else { return }
+        if heldGlassLayer !== effects {
+            heldGlassLayer = effects
+            savedGlassActions = effects.actions
+        }
+        var actions = savedGlassActions ?? [:]
+        actions["sublayers"] = NSNull()
+        effects.actions = actions
+        glassHoldGeneration += 1
+        let generation = glassHoldGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, self.glassHoldGeneration == generation, let held = self.heldGlassLayer else { return }
+            held.actions = self.savedGlassActions
+            self.heldGlassLayer = nil
+            self.savedGlassActions = nil
+        }
+    }
+
+    private func toolbarGlassEffectsLayer() -> CALayer? {
+        guard let frame = window?.contentView?.superview,
+              let toolbar = firstSubview(named: "NSToolbarView", in: frame),
+              let container = firstSubview(named: "NSGlassContainerView", in: toolbar)
+        else { return nil }
+        return container.layer?.sublayers?.first { NSStringFromClass(type(of: $0)).hasSuffix("EffectsLayer") }
+    }
+
+    private func firstSubview(named name: String, in view: NSView) -> NSView? {
+        if NSStringFromClass(type(of: view)) == name { return view }
+        for subview in view.subviews {
+            if let match = firstSubview(named: name, in: subview) { return match }
+        }
+        return nil
     }
 
     private func hideMainTitlebarBackground() {
