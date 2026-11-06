@@ -6,6 +6,9 @@ struct GameGrid: View {
     var games: [Game]
     @Binding var selection: Set<Game.ID>
     @Binding var columnCount: Int
+    /// The width the grid has with the inspector hidden. Columns are counted from it, not from the current width,
+    /// so the count stays put while the inspector slides and the cards only widen or narrow.
+    var finalWidth: CGFloat
     var canLaunch: Bool
     var onLaunch: (Set<Game.ID>) -> Void
     var onReveal: (Set<Game.ID>) -> Void
@@ -14,11 +17,17 @@ struct GameGrid: View {
     private let spacing: CGFloat = 28
     private let horizontalPadding: CGFloat = 32
 
+    private var fittingColumns: Int {
+        let available = finalWidth - horizontalPadding * 2 + spacing
+        return max(1, Int(available / (minimumCellWidth + spacing)))
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
+        let columns = fittingColumns
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columnCount),
+                    columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
                     spacing: spacing
                 ) {
                     ForEach(games) { game in
@@ -40,10 +49,8 @@ struct GameGrid: View {
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, 28)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                let available = width - horizontalPadding * 2 + spacing
-                let count = max(1, Int(available / (minimumCellWidth + spacing)))
-                if count != columnCount { columnCount = count }
+            .onChange(of: columns, initial: true) { _, columns in
+                if columns != columnCount { columnCount = columns }
             }
             .onChange(of: selection) { _, selection in
                 guard let id = games.first(where: { selection.contains($0.id) })?.id else { return }

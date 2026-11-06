@@ -11,7 +11,11 @@ struct ContentView: View {
     @Bindable var model: LibraryModel
     @State private var layout = LibraryLayout.list
     @State private var gridColumns = 1
+    /// The window's width, which is the grid's width once the inspector is hidden.
+    @State private var windowWidth: CGFloat = 0
     @State private var layoutSwitches = 0
+    /// The layout being switched away from. It stays mounted while it fades, so it follows the column's width like the new one.
+    @State private var fadingLayout: LibraryLayout?
     @State private var inspectorSliding = false
     @State private var searchFocused = false
     @State private var systemPickerWidth: CGFloat = 88
@@ -82,7 +86,10 @@ struct ContentView: View {
             inspectorSliding = true
             Task {
                 try? await Task.sleep(for: .milliseconds(600))
-                if layoutSwitches == switchNumber { inspectorSliding = false }
+                if layoutSwitches == switchNumber {
+                    inspectorSliding = false
+                    fadingLayout = nil
+                }
             }
             guard layout == .list else { return }
             searchFocused = false
@@ -122,6 +129,7 @@ struct ContentView: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
     }
 
     /// Play with the display choices behind its own menu indicator, like Safari's sidebar button.
@@ -170,7 +178,7 @@ struct ContentView: View {
     }
 
     private var layoutPicker: some View {
-        Picker("Layout", selection: $layout.animation(.easeInOut(duration: 0.3))) {
+        Picker("Layout", selection: layoutSelection.animation(.easeInOut(duration: 0.3))) {
             Image(systemName: "square.grid.2x2")
                 .accessibilityLabel("Grid")
                 .tag(LibraryLayout.grid)
@@ -181,6 +189,18 @@ struct ContentView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .help("Layout")
+    }
+
+    /// Marks the old layout as fading in the same transaction as the switch, so it is never removed and inserted again.
+    private var layoutSelection: Binding<LibraryLayout> {
+        Binding(
+            get: { layout },
+            set: { newLayout in
+                guard newLayout != layout else { return }
+                fadingLayout = layout
+                layout = newLayout
+            }
+        )
     }
 
     private var searchField: some View {
@@ -235,18 +255,23 @@ struct ContentView: View {
 
     private var library: some View {
         ZStack {
-            switch layout {
-            case .list:
+            if layout == .list || fadingLayout == .list {
                 table
-            case .grid:
+                    .opacity(layout == .list ? 1 : 0)
+                    .allowsHitTesting(layout == .list)
+            }
+            if layout == .grid || fadingLayout == .grid {
                 GameGrid(
                     games: displayed,
                     selection: $model.selection,
                     columnCount: $gridColumns,
+                    finalWidth: windowWidth,
                     canLaunch: !model.isRunning,
                     onLaunch: { model.launch(ids: $0) },
                     onReveal: { model.reveal(ids: $0) }
                 )
+                .opacity(layout == .grid ? 1 : 0)
+                .allowsHitTesting(layout == .grid)
             }
 
             if displayed.isEmpty && !model.isScanning {
