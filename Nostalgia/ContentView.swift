@@ -19,6 +19,8 @@ struct ContentView: View {
     @State private var searchFocused = false
     @State private var systemPickerWidth: CGFloat = 88
     @State private var sortOrder = [KeyPathComparator(\Game.title)]
+    @State private var columns = ListColumns.load()
+    @State private var columnChanges = 0
     @State private var listClaim = 0
     @State private var searchOwnsFocus = false
     @State private var inset = InsetWidth()
@@ -63,6 +65,7 @@ struct ContentView: View {
         .background {
             LaunchKeyMonitor(
                 listClaim: listClaim,
+                columnChanges: columnChanges,
                 isRunning: model.isRunning,
                 searchOwnsFocus: searchOwnsFocus,
                 isGrid: layout == .grid
@@ -282,16 +285,38 @@ struct ContentView: View {
     }
 
     private var table: some View {
-        Table(displayed, selection: $model.selection, sortOrder: $sortOrder) {
+        Table(displayed, selection: $model.selection, sortOrder: $sortOrder, columnCustomization: $columns) {
             TableColumn("Game", value: \.title)
-            TableColumn("Year", value: \.yearText)
-                .width(min: 48, ideal: 56)
+                .width(min: 180, ideal: 320)
+                .customizationID("game")
+                .disabledCustomizationBehavior(.visibility)
             TableColumn("System", value: \.systemTitle)
-                .width(min: 120, ideal: 150)
+                .width(min: 110, ideal: 130, max: 170)
+                .customizationID("system")
+            TableColumn("Developer", value: \.developerText)
+                .width(min: 110, ideal: 170, max: 280)
+                .customizationID("developer")
+            TableColumn("Publisher", value: \.publisherText)
+                .width(min: 110, ideal: 170, max: 280)
+                .customizationID("publisher")
+                .defaultVisibility(.hidden)
+            TableColumn("Year", value: \.yearText)
+                .width(min: 48, ideal: 56, max: 72)
+                .customizationID("year")
             TableColumn("Format", value: \.format)
-                .width(min: 64, ideal: 80)
+                .width(min: 64, ideal: 72, max: 96)
+                .customizationID("format")
+                .defaultVisibility(.hidden)
+            TableColumn("File", value: \.fileName)
+                .width(min: 140, ideal: 240)
+                .customizationID("file")
+                .defaultVisibility(.hidden)
         }
         .tableStyle(.inset(alternatesRowBackgrounds: true))
+        .onChange(of: columns) { _, columns in
+            ListColumns.save(columns)
+            columnChanges += 1
+        }
         .contextMenu(forSelectionType: Game.ID.self) { ids in
             Button("Play") { model.launch(ids: ids) }
                 .disabled(model.isRunning)
@@ -358,6 +383,7 @@ enum ArrowKey {
 
 private struct LaunchKeyMonitor: NSViewRepresentable {
     var listClaim: Int
+    var columnChanges: Int
     var isRunning: Bool
     var searchOwnsFocus: Bool
     var isGrid: Bool
@@ -386,6 +412,10 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.isRunning = isRunning
         nsView.searchOwnsFocus = searchOwnsFocus
         nsView.isGrid = isGrid
+        if nsView.appliedColumnChanges != columnChanges {
+            nsView.appliedColumnChanges = columnChanges
+            DispatchQueue.main.async { nsView.clipFirstHeader() }
+        }
         guard nsView.appliedClaim != listClaim else { return }
         nsView.appliedClaim = listClaim
         nsView.claimListFocus()
@@ -418,6 +448,7 @@ private final class LaunchKeyView: NSView {
     private var glassHoldGeneration = 0
     private var hiddenTitlebarBackgrounds: [NSView] = []
     var appliedClaim = 0
+    var appliedColumnChanges = 0
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var claimAttempts = 0
@@ -715,12 +746,23 @@ private final class LaunchKeyView: NSView {
     @discardableResult
     private func focusList() -> Bool {
         guard let window, let table = findTable(in: window.contentView) else { return false }
-        if let table = table as? NSTableView, let first = table.tableColumns.first {
-            LeadingEdgeClip.apply(to: first.headerCell)
-            table.headerView?.needsDisplay = true
-        }
+        clipFirstHeader()
         window.makeFirstResponder(table)
         return window.firstResponder === table
+    }
+
+    /// Only the first visible column loses its leading separator; columns can be moved and hidden.
+    func clipFirstHeader() {
+        guard let table = findTable(in: window?.contentView) as? NSTableView else { return }
+        let first = table.tableColumns.first { !$0.isHidden }
+        for column in table.tableColumns {
+            if column === first {
+                LeadingEdgeClip.apply(to: column.headerCell)
+            } else {
+                LeadingEdgeClip.remove(from: column.headerCell)
+            }
+        }
+        table.headerView?.needsDisplay = true
     }
 
     private func findTable(in view: NSView?) -> NSView? {
@@ -777,6 +819,13 @@ private enum LeadingEdgeClip {
             subclass = created
         }
         object_setClass(cell, subclass)
+    }
+
+    static func remove(from cell: NSTableHeaderCell) {
+        guard let current = object_getClass(cell), NSStringFromClass(current).hasPrefix(prefix),
+              let original = class_getSuperclass(current)
+        else { return }
+        object_setClass(cell, original)
     }
 
     private static func clip(_ selector: Selector, in subclass: AnyClass, inheriting original: AnyClass) {
@@ -893,3 +942,21 @@ private final class TrailingInsetCell: NSTextFieldCell {
     }
 }
 
+
+/// The list's columns as the user arranged them, kept across launches. The first time, the list shows
+/// Game, System, Developer, and Year; Publisher, Format, and File can be turned on from the header's menu.
+private enum ListColumns {
+    private static let key = "nostalgia.listColumns"
+
+    static func load() -> TableColumnCustomization<Game> {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let saved = try? JSONDecoder().decode(TableColumnCustomization<Game>.self, from: data)
+        else { return TableColumnCustomization<Game>() }
+        return saved
+    }
+
+    static func save(_ columns: TableColumnCustomization<Game>) {
+        guard let data = try? JSONEncoder().encode(columns) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+}

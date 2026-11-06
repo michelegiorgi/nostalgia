@@ -86,6 +86,8 @@ struct Game: Identifiable, Hashable, Sendable {
     var fileName: String { url.lastPathComponent }
     var systemTitle: String { system.title }
     var yearText: String { year.map(String.init) ?? "" }
+    var developerText: String { details.developer ?? "" }
+    var publisherText: String { details.publisher ?? "" }
 }
 
 struct SourceFolder: Codable, Hashable, Identifiable, Sendable {
