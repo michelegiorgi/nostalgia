@@ -140,10 +140,11 @@ final class LibraryModel {
         launch(game)
     }
 
-    /// Quits the emulator from the last successful launch. The button stays Stop until that application exits.
+    /// Quits the emulator from the last launch. The button stays Stop until that application exits.
     func stop() {
-        guard running != nil else { return }
+        guard isRunning else { return }
         stopAttempt += 1
+        guard running != nil else { return }
         quitRunningEmulator(attempt: stopAttempt, remaining: 20)
     }
 
@@ -167,10 +168,12 @@ final class LibraryModel {
     }
 
     private func launch(_ game: Game) {
+        guard !isRunning else { return }
         let appPath = settings.appPath(for: game.system.emulator)
         let screens = MonitorFrame.connected()
         let display = launchDisplay.resolved(screenCount: screens.count)
         let monitor = screens.first { $0.number == display.monitorNumber }
+        isRunning = true
         stopAttempt += 1
         let attempt = stopAttempt
         Task {
@@ -178,14 +181,34 @@ final class LibraryModel {
                 try await Task.detached(priority: .userInitiated) {
                     try Launcher.launch(appPath: appPath, game: game, display: display, monitor: monitor)
                 }.value
-                guard attempt == stopAttempt, let appPath else { return }
+                guard attempt == stopAttempt, let appPath else {
+                    if attempt != stopAttempt, let appPath {
+                        await quit(LaunchedEmulator(appPath: appPath))
+                    }
+                    if running == nil { clearRunning() }
+                    return
+                }
                 running = LaunchedEmulator(appPath: appPath)
-                isRunning = true
                 await watchUntilRunning(attempt: attempt)
             } catch {
-                guard attempt == stopAttempt else { return }
+                guard attempt == stopAttempt else {
+                    clearRunning()
+                    return
+                }
                 launchError = error.localizedDescription
+                clearRunning()
             }
+        }
+    }
+
+    private func quit(_ launched: LaunchedEmulator) async {
+        for _ in 0..<20 {
+            let apps = liveApplications(launched)
+            if !apps.isEmpty {
+                for app in apps { app.terminate() }
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(150))
         }
     }
 

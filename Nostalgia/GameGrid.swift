@@ -6,6 +6,7 @@ struct GameGrid: View {
     var games: [Game]
     @Binding var selection: Set<Game.ID>
     @Binding var columnCount: Int
+    var canLaunch: Bool
     var onLaunch: (Set<Game.ID>) -> Void
     var onReveal: (Set<Game.ID>) -> Void
 
@@ -31,6 +32,7 @@ struct GameGrid: View {
                             .simultaneousGesture(TapGesture().onEnded { selection = [game.id] })
                             .contextMenu {
                                 Button("Play") { onLaunch([game.id]) }
+                                    .disabled(!canLaunch)
                                 Button("Show in Finder") { onReveal([game.id]) }
                             }
                     }

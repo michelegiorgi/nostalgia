@@ -241,6 +241,7 @@ struct ContentView: View {
                     games: displayed,
                     selection: $model.selection,
                     columnCount: $gridColumns,
+                    canLaunch: !model.isRunning,
                     onLaunch: { model.launch(ids: $0) },
                     onReveal: { model.reveal(ids: $0) }
                 )
@@ -271,6 +272,7 @@ struct ContentView: View {
         .tableStyle(.inset(alternatesRowBackgrounds: true))
         .contextMenu(forSelectionType: Game.ID.self) { ids in
             Button("Play") { model.launch(ids: ids) }
+                .disabled(model.isRunning)
             Button("Show in Finder") { model.reveal(ids: ids) }
         } primaryAction: { ids in
             model.launch(ids: ids)
