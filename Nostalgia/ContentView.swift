@@ -58,7 +58,12 @@ struct ContentView: View {
             Text(model.launchError ?? "")
         }
         .background {
-            LaunchKeyMonitor(listClaim: listClaim, searchOwnsFocus: searchOwnsFocus, isGrid: layout == .grid) {
+            LaunchKeyMonitor(
+                listClaim: listClaim,
+                isRunning: model.isRunning,
+                searchOwnsFocus: searchOwnsFocus,
+                isGrid: layout == .grid
+            ) {
                 model.launchSelected()
             } onArrow: { arrow in
                 moveSelection(arrow)
@@ -105,31 +110,24 @@ struct ContentView: View {
             }
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    playButton
-                    displayMenu
+                ToolbarItem(placement: .primaryAction) {
+                    playMenu
+                }
+                // Play and Settings are two groups, 8 points apart like the layout switch and search.
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+                ToolbarItem(placement: .primaryAction) {
                     settingsLink
                 }
             }
         }
     }
 
-    private var playButton: some View {
-        Button {
-            if model.isRunning {
-                model.stop()
-            } else {
-                model.launchSelected()
-            }
-        } label: {
-            Image(systemName: model.isRunning ? "stop.fill" : "play.fill")
-        }
-        .help(model.isRunning ? "Stop" : "Play")
-        .accessibilityLabel(model.isRunning ? "Stop" : "Play")
-        .disabled(!model.isRunning && model.selection.isEmpty)
-    }
-
-    private var displayMenu: some View {
+    /// Play with the display choices behind its own menu indicator, like Safari's sidebar button.
+    /// While an emulator runs it stays the same control, so the divider and the width stay too:
+    /// the icon becomes Stop and the toolbar swaps the indicator for a red light (see `RunningLightView`).
+    private var playMenu: some View {
         Menu {
             Picker("Display", selection: displaySelection) {
                 Text("Window").tag(LaunchDisplay.window)
@@ -141,16 +139,20 @@ struct ContentView: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .semibold))
-                .frame(width: 14, height: 16)
+            Label(model.isRunning ? "Stop" : "Play", systemImage: model.isRunning ? "stop.fill" : "play.fill")
+                .labelStyle(.iconOnly)
+        } primaryAction: {
+            if model.isRunning {
+                model.stop()
+            } else {
+                model.launchSelected()
+            }
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
+        .help(model.isRunning ? "Stop" : "Play")
+        .accessibilityLabel(model.isRunning ? "Stop" : "Play")
+        .disabled(!model.isRunning && model.selection.isEmpty)
+        // Without it, the toolbar can squeeze the icon segment to its minimum at launch, and it stays squeezed.
         .fixedSize()
-        .help("Display")
-        .accessibilityLabel("Display")
     }
 
     private var displaySelection: Binding<LaunchDisplay> {
@@ -318,6 +320,7 @@ enum ArrowKey {
 
 private struct LaunchKeyMonitor: NSViewRepresentable {
     var listClaim: Int
+    var isRunning: Bool
     var searchOwnsFocus: Bool
     var isGrid: Bool
     var onLaunch: () -> Void
@@ -342,6 +345,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.onTableClick = onTableClick
         nsView.onSearchClick = onSearchClick
         nsView.onInspectorWidth = onInspectorWidth
+        nsView.isRunning = isRunning
         nsView.searchOwnsFocus = searchOwnsFocus
         nsView.isGrid = isGrid
         guard nsView.appliedClaim != listClaim else { return }
@@ -356,6 +360,10 @@ private final class LaunchKeyView: NSView {
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
     var onInspectorWidth: (CGFloat) -> Void
+    private let runningLight = RunningLightView()
+    var isRunning = false {
+        didSet { if isRunning != oldValue { showRunningLight() } }
+    }
     var searchOwnsFocus = false
     var isGrid = false
     var appliedClaim = 0
@@ -408,6 +416,42 @@ private final class LaunchKeyView: NSView {
         })
         widthAttempts = 0
         reportInspectorWidth()
+        showRunningLight()
+    }
+
+    /// Play is a two-segment `NSSegmentedControl`: the icon, a divider, then the menu indicator.
+    /// While an emulator runs, the indicator is turned off and the light sits centered in its segment.
+    /// SwiftUI may update the control when its icon changes, so this runs once now and once after it settles.
+    private func showRunningLight() {
+        tunePlayControl()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.tunePlayControl()
+        }
+    }
+
+    private func tunePlayControl() {
+        guard let window,
+              let play = playItemView(in: window),
+              let control = firstSubview(of: NSSegmentedControl.self, in: play),
+              control.segmentCount == 2
+        else {
+            runningLight.removeFromSuperview()
+            return
+        }
+        if control.showsMenuIndicator(forSegment: 1) == isRunning {
+            control.setShowsMenuIndicator(!isRunning, forSegment: 1)
+        }
+        guard isRunning else {
+            runningLight.removeFromSuperview()
+            return
+        }
+        let side = RunningLightView.side
+        let center = CGPoint(x: control.bounds.width * 3 / 4, y: control.bounds.midY)
+        runningLight.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        runningLight.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        if runningLight.superview !== control {
+            control.addSubview(runningLight)
+        }
     }
 
     private func reportInspectorWidth() {
@@ -432,13 +476,18 @@ private final class LaunchKeyView: NSView {
     }
 
     private func playAnchor(in window: NSWindow) -> NSView? {
+        guard let play = playItemView(in: window) else { return nil }
+        return play.superview ?? play
+    }
+
+    private func playItemView(in window: NSWindow) -> NSView? {
         guard let items = window.toolbar?.items,
               let inset = items.firstIndex(where: isToolbarInset),
               inset + 1 < items.count,
               let play = items[inset + 1].view,
               play.bounds.width > 1
         else { return nil }
-        return play.superview ?? play
+        return play
     }
 
     private func isToolbarInset(_ item: NSToolbarItem) -> Bool {
