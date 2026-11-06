@@ -407,6 +407,7 @@ private final class LaunchKeyView: NSView {
                 layoutSwitchEnd = CACurrentMediaTime() + 0.8
                 fitTitlebarBackground()
                 holdToolbarGlass()
+                showRunningLight()
             }
         }
     }
@@ -577,8 +578,8 @@ private final class LaunchKeyView: NSView {
             retryInspectorWidth()
             return
         }
-        // The room Play and Settings take. The blank inset is found by its width, so it can't be found while it is narrow;
-        // the room doesn't change as the inspector slides, so the last measure stands in.
+        // The room Play and Settings take. It doesn't change as the inspector slides, so the last measure stands in
+        // whenever Play can't be measured.
         if let play = playAnchor(in: window) {
             trailingRoom = window.frame.width - play.convert(play.bounds, to: nil).minX
         }
@@ -616,19 +617,16 @@ private final class LaunchKeyView: NSView {
         return play.superview ?? play
     }
 
+    /// Play is the only toolbar item whose two-segment control has a menu on its second segment, the display menu.
+    /// The layout switch has two segments and no menu. This holds in the list and the grid, running or not.
     private func playItemView(in window: NSWindow) -> NSView? {
-        guard let items = window.toolbar?.items,
-              let inset = items.firstIndex(where: isToolbarInset),
-              inset + 1 < items.count,
-              let play = items[inset + 1].view,
-              play.bounds.width > 1
-        else { return nil }
-        return play
-    }
-
-    private func isToolbarInset(_ item: NSToolbarItem) -> Bool {
-        guard let view = item.view, view.bounds.width > 80 else { return false }
-        return firstSubview(of: NSControl.self, in: view) == nil
+        window.toolbar?.items.lazy.compactMap(\.view).first { view in
+            guard view.bounds.width > 1,
+                  let control = self.firstSubview(of: NSSegmentedControl.self, in: view),
+                  control.segmentCount == 2
+            else { return false }
+            return control.menu(forSegment: 1) != nil
+        }
     }
 
     private func firstSubview<T: NSView>(of type: T.Type, in view: NSView) -> T? {
