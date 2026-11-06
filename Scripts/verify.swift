@@ -146,6 +146,20 @@ if flycastOpen != ["-a", "/Applications/Test.app", "/Games/C.cdi"] {
     failed = true
 }
 
+let launched = LaunchedEmulator(path: "/Emulators/DuckStation.app", bundleIdentifier: "com.github.stenzek.duckstation")
+if !launched.matches(bundleIdentifier: "com.github.stenzek.duckstation", bundlePath: "/Volumes/Games/DuckStation.app") {
+    fputs("stop matches bundle\n", stderr)
+    failed = true
+}
+if launched.matches(bundleIdentifier: "net.pcsx2.pcsx2", bundlePath: "/Applications/PCSX2.app") {
+    fputs("stop matches a different emulator\n", stderr)
+    failed = true
+}
+if !launched.matches(bundleIdentifier: nil, bundlePath: "/Emulators/DuckStation.app/") {
+    fputs("stop matches path\n", stderr)
+    failed = true
+}
+
 let magic = QtByteArray.unescape(#"\x1\xd9\xd0\xcb\0\x3\0\0"#)
 if magic != Data([0x01, 0xD9, 0xD0, 0xCB, 0x00, 0x03, 0x00, 0x00]) {
     fputs("byte array magic: \(magic.map { String(format: "%02x", $0) }.joined())\n", stderr)

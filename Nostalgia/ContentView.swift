@@ -116,12 +116,17 @@ struct ContentView: View {
 
     private var playButton: some View {
         Button {
-            model.launchSelected()
+            if model.isRunning {
+                model.stop()
+            } else {
+                model.launchSelected()
+            }
         } label: {
-            Image(systemName: "play.fill")
+            Image(systemName: model.isRunning ? "stop.fill" : "play.fill")
         }
-        .help("Play")
-        .disabled(model.selection.isEmpty)
+        .help(model.isRunning ? "Stop" : "Play")
+        .accessibilityLabel(model.isRunning ? "Stop" : "Play")
+        .disabled(!model.isRunning && model.selection.isEmpty)
     }
 
     private var displayMenu: some View {

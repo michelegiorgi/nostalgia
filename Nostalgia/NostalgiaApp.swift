@@ -18,8 +18,12 @@ struct NostalgiaApp: App {
                 Button("Rescan") { library.reload() }
                     .keyboardShortcut("r", modifiers: .command)
                 Divider()
-                Button("Play") { library.launchSelected() }
-                    .disabled(library.selection.isEmpty)
+                if library.isRunning {
+                    Button("Stop") { library.stop() }
+                } else {
+                    Button("Play") { library.launchSelected() }
+                        .disabled(library.selection.isEmpty)
+                }
                 Button("Show in Finder") { library.revealSelected() }
                     .disabled(library.selection.isEmpty)
             }

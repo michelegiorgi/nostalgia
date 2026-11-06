@@ -16,8 +16,12 @@ final class LibraryModel {
     var launchError: String?
     var launchDisplay: LaunchDisplay
     var focusSearch: () -> Void = {}
+    private(set) var isRunning = false
 
     private var scanGeneration = UUID()
+    private var running: LaunchedEmulator?
+    private var stopAttempt = 0
+    private var terminationObserver: NSObjectProtocol?
 
     init() {
         launchDisplay = LaunchDisplay(stored: UserDefaults.standard.string(forKey: Self.displayKey))
@@ -27,7 +31,25 @@ final class LibraryModel {
             settings = ConfigImport.load()
             persist()
         }
+        terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let bundleIdentifier = application?.bundleIdentifier
+            let bundlePath = application?.bundleURL?.path
+            Task { @MainActor in
+                self?.emulatorDidQuit(bundleIdentifier: bundleIdentifier, bundlePath: bundlePath)
+            }
+        }
         reload()
+    }
+
+    isolated deinit {
+        if let terminationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(terminationObserver)
+        }
     }
 
     var filteredGames: [Game] {
@@ -118,6 +140,13 @@ final class LibraryModel {
         launch(game)
     }
 
+    /// Quits the emulator from the last successful launch. The button stays Stop until that application exits.
+    func stop() {
+        guard running != nil else { return }
+        stopAttempt += 1
+        quitRunningEmulator(attempt: stopAttempt, remaining: 20)
+    }
+
     func revealSelected() {
         reveal(ids: selection)
     }
@@ -142,15 +171,71 @@ final class LibraryModel {
         let screens = MonitorFrame.connected()
         let display = launchDisplay.resolved(screenCount: screens.count)
         let monitor = screens.first { $0.number == display.monitorNumber }
+        stopAttempt += 1
+        let attempt = stopAttempt
         Task {
             do {
                 try await Task.detached(priority: .userInitiated) {
                     try Launcher.launch(appPath: appPath, game: game, display: display, monitor: monitor)
                 }.value
+                guard attempt == stopAttempt, let appPath else { return }
+                running = LaunchedEmulator(appPath: appPath)
+                isRunning = true
+                await watchUntilRunning(attempt: attempt)
             } catch {
+                guard attempt == stopAttempt else { return }
                 launchError = error.localizedDescription
             }
         }
+    }
+
+    private func emulatorDidQuit(bundleIdentifier: String?, bundlePath: String?) {
+        guard let running, running.matches(bundleIdentifier: bundleIdentifier, bundlePath: bundlePath) else { return }
+        if liveApplications(running).isEmpty {
+            clearRunning()
+        }
+    }
+
+    private func quitRunningEmulator(attempt: Int, remaining: Int) {
+        guard attempt == stopAttempt, let running else { return }
+        let apps = liveApplications(running)
+        if !apps.isEmpty {
+            for app in apps {
+                app.terminate()
+            }
+            return
+        }
+        guard remaining > 0 else {
+            clearRunning()
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            quitRunningEmulator(attempt: attempt, remaining: remaining - 1)
+        }
+    }
+
+    /// `open` can return before the application is listed, or the application can quit in that gap.
+    private func watchUntilRunning(attempt: Int) async {
+        for _ in 0..<20 {
+            if attempt != stopAttempt { return }
+            guard let running else { return }
+            if !liveApplications(running).isEmpty { return }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        guard attempt == stopAttempt else { return }
+        clearRunning()
+    }
+
+    private func liveApplications(_ running: LaunchedEmulator) -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter {
+            running.matches($0) && !$0.isTerminated && $0.bundleIdentifier != Bundle.main.bundleIdentifier
+        }
+    }
+
+    private func clearRunning() {
+        running = nil
+        isRunning = false
     }
 
     private func persist() {

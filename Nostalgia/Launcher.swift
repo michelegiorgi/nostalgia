@@ -124,6 +124,37 @@ struct MonitorFrame: Identifiable, Hashable, Sendable {
     }
 }
 
+/// The emulator application a launch handed off to. `open` returns before that application exits.
+struct LaunchedEmulator: Equatable, Sendable {
+    var path: String
+    var bundleIdentifier: String?
+
+    init(path: String, bundleIdentifier: String?) {
+        self.path = Self.normalize(path)
+        self.bundleIdentifier = bundleIdentifier
+    }
+
+    init(appPath: String) {
+        self.init(path: appPath, bundleIdentifier: Bundle(url: URL(fileURLWithPath: appPath))?.bundleIdentifier)
+    }
+
+    func matches(bundleIdentifier: String?, bundlePath: String?) -> Bool {
+        if let bundleIdentifier, let expected = self.bundleIdentifier, bundleIdentifier == expected {
+            return true
+        }
+        guard let bundlePath else { return false }
+        return Self.normalize(bundlePath) == path
+    }
+
+    func matches(_ application: NSRunningApplication) -> Bool {
+        matches(bundleIdentifier: application.bundleIdentifier, bundlePath: application.bundleURL?.path)
+    }
+
+    private static func normalize(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+}
+
 enum Launcher {
     static func bootPath(for game: Game) -> String {
         guard game.system == .playstation2, game.url.pathExtension.lowercased() == "cue" else {
