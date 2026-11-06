@@ -16,13 +16,12 @@ struct ContentView: View {
     @State private var layoutSwitches = 0
     /// The layout being switched away from. It stays mounted while it fades, so it follows the column's width like the new one.
     @State private var fadingLayout: LibraryLayout?
-    @State private var inspectorSliding = false
     @State private var searchFocused = false
     @State private var systemPickerWidth: CGFloat = 88
     @State private var sortOrder = [KeyPathComparator(\Game.title)]
     @State private var listClaim = 0
     @State private var searchOwnsFocus = false
-    @State private var inspectorWidth: CGFloat = 320
+    @State private var inset = InsetWidth()
     @State private var monitors = MonitorFrame.connected()
 
     private var displayed: [Game] {
@@ -76,20 +75,16 @@ struct ContentView: View {
             } onSearchClick: {
                 searchOwnsFocus = true
             } onInspectorWidth: { width in
-                guard layout == .list, !inspectorSliding, abs(inspectorWidth - width) > 0.5 else { return }
-                inspectorWidth = width
+                guard abs(inset.width - width) > 0.5 else { return }
+                inset.width = width
             }
         }
         .onChange(of: layout) { _, layout in
             layoutSwitches += 1
             let switchNumber = layoutSwitches
-            inspectorSliding = true
             Task {
                 try? await Task.sleep(for: .milliseconds(600))
-                if layoutSwitches == switchNumber {
-                    inspectorSliding = false
-                    fadingLayout = nil
-                }
+                if layoutSwitches == switchNumber { fadingLayout = nil }
             }
             guard layout == .list else { return }
             searchFocused = false
@@ -237,19 +232,17 @@ struct ContentView: View {
     }
 
     /// Blank width between the system filter and Play. Play and Settings stay on the trailing edge of the sidebar.
+    /// While the inspector slides it follows it frame by frame, so the layout switch and search move in step with it.
     /// In the grid it narrows to 1 point: at 0 the toolbar keeps the old width, and without the item search joins Play's group.
     @ToolbarContentBuilder
     private var inspectorInset: some ToolbarContent {
-        let inset = ToolbarItem(placement: .primaryAction) {
-            Color.clear
-                .frame(width: layout == .list ? inspectorWidth : 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+        let item = ToolbarItem(placement: .primaryAction) {
+            InsetSpacer(inset: inset)
         }
         if #available(macOS 26.0, *) {
-            inset.sharedBackgroundVisibility(.hidden)
+            item.sharedBackgroundVisibility(.hidden)
         } else {
-            inset
+            item
         }
     }
 
@@ -336,6 +329,24 @@ struct ContentView: View {
     }
 }
 
+/// The inset's width changes on every frame while the inspector slides. Only `InsetSpacer` reads it,
+/// so those frames update the spacer and not the whole window's view.
+@Observable
+final class InsetWidth {
+    var width: CGFloat = 320
+}
+
+private struct InsetSpacer: View {
+    var inset: InsetWidth
+
+    var body: some View {
+        Color.clear
+            .frame(width: max(1, inset.width))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 enum ArrowKey {
     case up
     case down
@@ -393,6 +404,7 @@ private final class LaunchKeyView: NSView {
     var isGrid = false {
         didSet {
             if isGrid != oldValue {
+                layoutSwitchEnd = CACurrentMediaTime() + 0.8
                 fitTitlebarBackground()
                 holdToolbarGlass()
             }
@@ -407,6 +419,10 @@ private final class LaunchKeyView: NSView {
     private var observers: [NSObjectProtocol] = []
     private var claimAttempts = 0
     private var widthAttempts = 0
+    private var trailingRoom: CGFloat?
+    /// The inspector's width when shown, kept while it slides in or out.
+    private var openInspectorWidth: CGFloat = 0
+    private var layoutSwitchEnd: CFTimeInterval = 0
 
     init(
         onLaunch: @escaping () -> Void,
@@ -557,23 +573,41 @@ private final class LaunchKeyView: NSView {
     }
 
     private func reportInspectorWidth() {
-        guard let window,
-              let inspector = widestVerticalSplit(in: window.contentView)?.arrangedSubviews.last,
-              let play = playAnchor(in: window)
-        else {
-            widthAttempts += 1
-            guard widthAttempts < 8 else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                self?.reportInspectorWidth()
-            }
+        guard let window, let inspector = widestVerticalSplit(in: window.contentView)?.arrangedSubviews.last else {
+            retryInspectorWidth()
+            return
+        }
+        // The room Play and Settings take. The blank inset is found by its width, so it can't be found while it is narrow;
+        // the room doesn't change as the inspector slides, so the last measure stands in.
+        if let play = playAnchor(in: window) {
+            trailingRoom = window.frame.width - play.convert(play.bounds, to: nil).minX
+        }
+        guard let trailingRoom else {
+            retryInspectorWidth()
             return
         }
         widthAttempts = 0
-        let playX = play.convert(play.bounds, to: nil).minX
-        let trailing = window.frame.width - playX
-        let width = max(0, inspector.frame.width - trailing)
+        // Once collapsed, the hidden inspector reports its full width again.
+        let visible = inspector.isHidden ? 0 : inspector.frame.width
+        let open = max(0, openInspectorWidth - trailingRoom)
+        let width: CGFloat
+        if CACurrentMediaTime() < layoutSwitchEnd, openInspectorWidth > 0 {
+            // While the inspector slides, the inset shrinks or grows in step with it, from start to end.
+            width = open * min(1, visible / openInspectorWidth)
+        } else {
+            if !inspector.isHidden { openInspectorWidth = visible }
+            width = inspector.isHidden ? 0 : max(0, visible - trailingRoom)
+        }
         DispatchQueue.main.async { [weak self] in
             self?.onInspectorWidth(width)
+        }
+    }
+
+    private func retryInspectorWidth() {
+        widthAttempts += 1
+        guard widthAttempts < 8 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.reportInspectorWidth()
         }
     }
 
