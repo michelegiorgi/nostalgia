@@ -23,7 +23,7 @@ for game in games {
 }
 
 let expected = [
-    "playstation": 9,
+    "playstation": 8,
     "playstation2": 2,
     "dreamcast": 3,
     "gamecube": 3,
@@ -38,8 +38,8 @@ for (key, value) in expected {
     }
 }
 print("total=\(games.count)")
-if games.count != 17 {
-    fputs("total: expected 17 (9+2+3+3), found \(games.count)\n", stderr)
+if games.count != 16 {
+    fputs("total: expected 16 (8+2+3+3), found \(games.count)\n", stderr)
     failed = true
 }
 

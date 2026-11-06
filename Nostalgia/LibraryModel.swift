@@ -84,6 +84,25 @@ final class LibraryModel {
             games = scanned
             selection = selection.filter { id in scanned.contains { $0.id == id } }
             isScanning = false
+            await loadDetails(scanned, generation: generation)
+        }
+    }
+
+    /// Fills in the details from local sources and the cached snapshot first, then from the network.
+    private func loadDetails(_ scanned: [Game], generation: UUID) async {
+        let duckStation = settings.appPath(for: .duckstation)
+        for allowNetwork in [false, true] {
+            let found = await Task.detached(priority: .utility) {
+                await GameDetailsLookup.lookup(scanned, duckStationApp: duckStation, allowNetwork: allowNetwork)
+            }.value
+            guard scanGeneration == generation else { return }
+            let changed = games.contains { game in found[game.id].map { $0 != game.details } ?? false }
+            guard changed else { continue }
+            games = games.map { game in
+                var detailed = game
+                detailed.details = found[game.id] ?? game.details
+                return detailed
+            }
         }
     }
 

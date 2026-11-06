@@ -78,11 +78,14 @@ struct Game: Identifiable, Hashable, Sendable {
     let path: String
     let title: String
     let system: GameSystem
+    var details = GameDetails()
+    var year: Int? { details.year }
 
     var url: URL { URL(fileURLWithPath: path) }
     var format: String { url.pathExtension.uppercased() }
     var fileName: String { url.lastPathComponent }
     var systemTitle: String { system.title }
+    var yearText: String { year.map(String.init) ?? "" }
 }
 
 struct SourceFolder: Codable, Hashable, Identifiable, Sendable {

@@ -2,122 +2,75 @@ import CryptoKit
 import Foundation
 import SQLite3
 
+/// Where the cover of a game can be found: a local file, or the URLs to try in order.
 struct GameFacts: Sendable, Equatable {
-    var title: String
-    var developer: String?
-    var publisher: String?
-    var genre: String?
-    var released: String?
-    var summary: String?
     var coverFile: URL?
     var coverURLs: [URL]
-    var coverSource: String?
 }
 
 enum GameCatalog {
-    static func lookup(_ game: Game) -> GameFacts {
-        var facts = GameFacts(
-            title: game.title,
-            developer: nil,
-            publisher: nil,
-            genre: nil,
-            released: nil,
-            summary: nil,
-            coverFile: nil,
-            coverURLs: [],
-            coverSource: nil
-        )
-        var hasCatalogTitle = false
-        if let local = openEmu(matching: game.fileName) {
-            if let title = local.title {
-                facts.title = title
-                hasCatalogTitle = true
-            }
-            facts.summary = local.summary
-            facts.coverFile = local.coverFile
-            if local.coverFile != nil {
-                facts.coverSource = "OpenEmu"
-            }
+    static func lookup(_ game: Game) async -> GameFacts {
+        var facts = GameFacts(coverFile: openEmuCover(matching: game.fileName), coverURLs: [])
+        if facts.coverFile == nil, let cover = openVGDB(fileName: game.fileName, stem: game.title, system: game.system)?.coverURL {
+            facts.coverURLs.append(cover)
         }
-        if let record = openVGDB(fileName: game.fileName, stem: game.title, system: game.system) {
-            if !hasCatalogTitle, let title = record.title {
-                facts.title = title
-            }
-            facts.developer = facts.developer ?? record.developer
-            facts.publisher = facts.publisher ?? record.publisher
-            facts.genre = facts.genre ?? record.genre
-            facts.released = facts.released ?? record.released
-            facts.summary = facts.summary ?? record.summary
-            if facts.coverFile == nil, let cover = record.coverURL {
-                facts.coverURLs.append(cover)
-                facts.coverSource = "OpenVGDB"
-            }
-        }
-        if facts.coverFile == nil, let libretro = libretroURL(system: game.system, title: game.title) {
+        if facts.coverFile == nil, let libretro = await LibretroCovers.url(system: game.system, title: game.title) {
             facts.coverURLs.append(libretro)
-            if facts.coverSource == nil {
-                facts.coverSource = "Libretro Thumbnails"
-            }
         }
         return facts
     }
 
-    private static func openEmu(matching fileName: String) -> (title: String?, summary: String?, coverFile: URL?)? {
+    /// The year, developer, and publisher from OpenVGDB, for PlayStation, GameCube, and Wii.
+    static func releaseDetails(_ game: Game) -> GameDetails? {
+        guard let record = openVGDB(fileName: game.fileName, stem: game.title, system: game.system) else { return nil }
+        return GameDetails(
+            year: record.released.flatMap(GameDetailsLookup.year(in:)),
+            developer: record.developer,
+            publisher: record.publisher
+        )
+    }
+
+    private static func openEmuCover(matching fileName: String) -> URL? {
         let database = support.appending(path: "OpenEmu/Game Library/Library.storedata")
         let artwork = support.appending(path: "OpenEmu/Game Library/Artwork")
         let sql = """
-        SELECT r.ZLOCATION, g.ZGAMETITLE, g.ZGAMEDESCRIPTION, i.ZRELATIVEPATH
+        SELECT r.ZLOCATION, i.ZRELATIVEPATH
         FROM ZROM r
         JOIN ZGAME g ON g.Z_PK = r.ZGAME
         LEFT JOIN ZIMAGE i ON i.Z_PK = g.ZBOXIMAGE
         """
-        var match: (title: String?, summary: String?, coverFile: URL?)?
+        var match: URL?
+        var matched = false
         query(database, sql, []) { statement in
-            guard match == nil else { return }
-            guard let location = text(statement, 0), fileNameMatches(location, fileName) else { return }
-            let relative = text(statement, 3)
-            let cover = relative.map { artwork.appending(path: $0) }
-            let existing = cover.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-            match = (text(statement, 1), text(statement, 2), existing)
+            guard !matched, let location = text(statement, 0), fileNameMatches(location, fileName) else { return }
+            matched = true
+            let cover = text(statement, 1).map { artwork.appending(path: $0) }
+            match = cover.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         }
         return match
     }
 
     private struct ReleaseRecord {
-        var title: String?
         var developer: String?
         var publisher: String?
-        var genre: String?
         var released: String?
-        var summary: String?
         var coverURL: URL?
         var score: Int
     }
 
-    private static func openVGDB(fileName: String, stem: String, system: GameSystem) -> (
-        title: String?,
-        developer: String?,
-        publisher: String?,
-        genre: String?,
-        released: String?,
-        summary: String?,
-        coverURL: URL?
-    )? {
+    private static func openVGDB(fileName: String, stem: String, system: GameSystem) -> ReleaseRecord? {
         guard let systemID = openVGDBSystemID(system) else { return nil }
         let database = support.appending(path: "OpenEmu/openvgdb.sqlite")
         let exact = exactRelease(database: database, systemID: systemID, fileName: fileName, stem: stem)
-        if let exact, exact.coverURL != nil || exact.summary != nil || exact.developer != nil {
-            return (exact.title, exact.developer, exact.publisher, exact.genre, exact.released, exact.summary, exact.coverURL)
+        if let exact, exact.coverURL != nil || exact.developer != nil {
+            return exact
         }
-        let record = normalizedRelease(database: database, systemID: systemID, stem: stem) ?? exact
-        guard let record else { return nil }
-        return (record.title, record.developer, record.publisher, record.genre, record.released, record.summary, record.coverURL)
+        return normalizedRelease(database: database, systemID: systemID, stem: stem) ?? exact
     }
 
     private static func exactRelease(database: URL, systemID: Int, fileName: String, stem: String) -> ReleaseRecord? {
         let sql = """
-        SELECT r.releaseTitleName, r.releaseCoverFront, r.releaseDescription,
-               r.releaseDeveloper, r.releasePublisher, r.releaseGenre, r.releaseDate
+        SELECT r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate
         FROM ROMs m
         JOIN RELEASES r ON r.romID = m.romID
         WHERE m.systemID = ?1
@@ -141,8 +94,7 @@ enum GameCatalog {
         guard !ids.isEmpty else { return nil }
         let placeholders = ids.indices.map { "?\($0 + 1)" }.joined(separator: ", ")
         let sql = """
-        SELECT r.romID, r.releaseTitleName, r.releaseCoverFront, r.releaseDescription,
-               r.releaseDeveloper, r.releasePublisher, r.releaseGenre, r.releaseDate
+        SELECT r.romID, r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate
         FROM RELEASES r
         WHERE r.romID IN (\(placeholders))
         """
@@ -152,7 +104,7 @@ enum GameCatalog {
             bindings: ids.map(String.init),
             regionFor: { statement in regions[sqlite3_column_int64(statement, 0)] },
             hint: stem,
-            titleIndex: 1
+            firstColumn: 1
         )
     }
 
@@ -162,22 +114,21 @@ enum GameCatalog {
         bindings: [String],
         regionFor: (OpaquePointer) -> String?,
         hint: String,
-        titleIndex: Int32 = 0
+        firstColumn: Int32 = 0
     ) -> ReleaseRecord? {
         var best: ReleaseRecord?
         query(database, sql, bindings) { statement in
-            let coverText = text(statement, titleIndex + 1)
-            let summary = text(statement, titleIndex + 2)
-            let regionBonus = regionScore(regionFor(statement), hint: hint)
+            let coverText = text(statement, firstColumn)
+            let developer = text(statement, firstColumn + 1)
+            let publisher = text(statement, firstColumn + 2)
+            let released = text(statement, firstColumn + 3)
+            let known = [developer, publisher, released].compactMap { $0 }.count
             let record = ReleaseRecord(
-                title: text(statement, titleIndex),
-                developer: text(statement, titleIndex + 3),
-                publisher: text(statement, titleIndex + 4),
-                genre: text(statement, titleIndex + 5),
-                released: text(statement, titleIndex + 6),
-                summary: summary,
+                developer: developer,
+                publisher: publisher,
+                released: released,
                 coverURL: coverText.flatMap { URL(string: $0) },
-                score: regionBonus + (coverText == nil ? 0 : 8) + (summary == nil ? 0 : 20) + (text(statement, titleIndex + 3) == nil ? 0 : 4)
+                score: regionScore(regionFor(statement), hint: hint) + (coverText == nil ? 0 : 8) + known * 4
             )
             if best == nil || record.score > best!.score {
                 best = record
@@ -195,7 +146,7 @@ enum GameCatalog {
         return 0
     }
 
-    private static func preferredRegions(_ title: String) -> [String] {
+    static func preferredRegions(_ title: String) -> [String] {
         let tokens = Set(title.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
         let known = [
             ("europe", "Europe"),
@@ -219,23 +170,7 @@ enum GameCatalog {
     }
 
     private static func normalizeTitle(_ raw: String) -> String {
-        var stripped = ""
-        var depth = 0
-        for character in raw {
-            if character == "(" || character == "[" {
-                depth += 1
-                stripped.append(" ")
-                continue
-            }
-            if character == ")" || character == "]" {
-                depth = max(0, depth - 1)
-                continue
-            }
-            if depth == 0 {
-                stripped.append(character)
-            }
-        }
-        return stripped.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        TitleKey.make(raw)
     }
 
     private static func openVGDBSystemID(_ system: GameSystem) -> Int? {
@@ -245,21 +180,6 @@ enum GameCatalog {
         case .wii: 28
         case .playstation2, .dreamcast: nil
         }
-    }
-
-    private static func libretroURL(system: GameSystem, title: String) -> URL? {
-        let repo: String
-        switch system {
-        case .playstation: repo = "Sony_-_PlayStation"
-        case .playstation2: repo = "Sony_-_PlayStation_2"
-        case .dreamcast: repo = "Sega_-_Dreamcast"
-        case .gamecube: repo = "Nintendo_-_GameCube"
-        case .wii: repo = "Nintendo_-_Wii"
-        }
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._()")
-        let encoded = (title + ".png").addingPercentEncoding(withAllowedCharacters: allowed) ?? (title + ".png")
-        return URL(string: "https://raw.githubusercontent.com/libretro-thumbnails/\(repo)/master/Named_Boxarts/\(encoded)")
     }
 
     private static var support: URL {
@@ -302,29 +222,22 @@ enum GameCatalog {
 enum CoverStore {
     struct Payload: Sendable {
         var data: Data
-        var source: String
     }
 
     static func load(_ facts: GameFacts) async -> Payload? {
         if let file = facts.coverFile, let data = try? Data(contentsOf: file), looksLikeImage(data) {
-            return Payload(data: data, source: facts.coverSource ?? "OpenEmu")
+            return Payload(data: data)
         }
         for url in facts.coverURLs {
             if Task.isCancelled { return nil }
             if let cached = cachedData(for: url) {
-                return Payload(data: cached, source: sourceName(for: url, fallback: facts.coverSource))
+                return Payload(data: cached)
             }
             if let downloaded = await download(url) {
-                return Payload(data: downloaded, source: sourceName(for: url, fallback: facts.coverSource))
+                return Payload(data: downloaded)
             }
         }
         return nil
-    }
-
-    private static func sourceName(for url: URL, fallback: String?) -> String {
-        if url.host?.contains("githubusercontent.com") == true { return "Libretro Thumbnails" }
-        if url.host?.contains("gamefaqs") == true || url.host?.contains("gamespot") == true { return "OpenVGDB" }
-        return fallback ?? "Cover"
     }
 
     private static func download(_ url: URL) async -> Data? {

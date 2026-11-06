@@ -284,6 +284,8 @@ struct ContentView: View {
     private var table: some View {
         Table(displayed, selection: $model.selection, sortOrder: $sortOrder) {
             TableColumn("Game", value: \.title)
+            TableColumn("Year", value: \.yearText)
+                .width(min: 48, ideal: 56)
             TableColumn("System", value: \.systemTitle)
                 .width(min: 120, ideal: 150)
             TableColumn("Format", value: \.format)

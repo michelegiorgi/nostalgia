@@ -5,9 +5,7 @@ struct InspectorView: View {
     var game: Game?
     var onReveal: (Game) -> Void
 
-    @State private var facts: GameFacts?
     @State private var cover: NSImage?
-    @State private var coverSource: String?
     @State private var isLoadingCover = false
 
     var body: some View {
@@ -24,16 +22,10 @@ struct InspectorView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         coverView
-                        Text(facts?.title ?? game.title)
+                        Text(game.title)
                             .font(.title3.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                         details(for: game)
-                        if let summary = facts?.summary {
-                            Text(summary)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
                         Button("Show in Finder") { onReveal(game) }
                     }
                     .padding(16)
@@ -78,17 +70,6 @@ struct InspectorView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 280)
-        .overlay(alignment: .bottomTrailing) {
-            if let coverSource, cover != nil {
-                Text(coverSource)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.thinMaterial, in: Capsule())
-                    .padding(10)
-            }
-        }
     }
 
     @ViewBuilder
@@ -97,10 +78,9 @@ struct InspectorView: View {
             row("System", game.system.title)
             row("Format", game.format)
             row("File", game.fileName)
-            if let developer = facts?.developer { row("Developer", developer) }
-            if let publisher = facts?.publisher { row("Publisher", publisher) }
-            if let genre = facts?.genre { row("Genre", genre) }
-            if let released = facts?.released { row("Released", released) }
+            if let developer = game.details.developer { row("Developer", developer) }
+            if let publisher = game.details.publisher { row("Publisher", publisher) }
+            if let year = game.year { row("Released", String(year)) }
         }
     }
 
@@ -117,19 +97,16 @@ struct InspectorView: View {
     }
 
     private func load(_ game: Game?) async {
-        facts = nil
         cover = nil
-        coverSource = nil
         guard let game else {
             isLoadingCover = false
             return
         }
         isLoadingCover = true
         let loaded = await Task.detached(priority: .userInitiated) {
-            GameCatalog.lookup(game)
+            await GameCatalog.lookup(game)
         }.value
         guard !Task.isCancelled else { return }
-        facts = loaded
         guard let payload = await CoverStore.load(loaded) else {
             guard !Task.isCancelled else { return }
             isLoadingCover = false
@@ -140,7 +117,6 @@ struct InspectorView: View {
             return
         }
         cover = image
-        coverSource = payload.source
         isLoadingCover = false
     }
 }

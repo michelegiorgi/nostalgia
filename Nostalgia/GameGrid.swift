@@ -78,7 +78,7 @@ private struct GameGridCell: View {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(isSelected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
                 )
-            Text(entry?.title ?? GridCovers.withoutTags(game.title))
+            Text(game.title)
                 .font(.callout)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
@@ -124,7 +124,6 @@ private struct GameGridCell: View {
 @MainActor
 private enum GridCovers {
     struct Entry {
-        var title: String
         var image: NSImage?
     }
 
@@ -133,7 +132,7 @@ private enum GridCovers {
     static func entry(for game: Game) async -> Entry? {
         if let cached = entries[game.id] { return cached }
         let facts = await Task.detached(priority: .utility) {
-            GameCatalog.lookup(game)
+            await GameCatalog.lookup(game)
         }.value
         guard !Task.isCancelled else { return nil }
         let payload = await CoverStore.load(facts)
@@ -141,27 +140,9 @@ private enum GridCovers {
         let thumbnail = await Task.detached(priority: .utility) {
             payload.flatMap { thumbnail(from: $0.data) }
         }.value
-        let title = facts.title == game.title ? withoutTags(game.title) : facts.title
-        let entry = Entry(title: title, image: thumbnail.map { NSImage(cgImage: $0, size: .zero) })
+        let entry = Entry(image: thumbnail.map { NSImage(cgImage: $0, size: .zero) })
         entries[game.id] = entry
         return entry
-    }
-
-    /// Drops the region, language, and dump tags in parentheses or brackets that file names carry.
-    static func withoutTags(_ title: String) -> String {
-        var kept = ""
-        var depth = 0
-        for character in title {
-            if character == "(" || character == "[" {
-                depth += 1
-            } else if character == ")" || character == "]" {
-                depth = max(0, depth - 1)
-            } else if depth == 0 {
-                kept.append(character)
-            }
-        }
-        let trimmed = kept.split(separator: " ").joined(separator: " ")
-        return trimmed.isEmpty ? title : trimmed
     }
 
     nonisolated private static func thumbnail(from data: Data) -> CGImage? {

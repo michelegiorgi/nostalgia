@@ -1,0 +1,151 @@
+import Foundation
+
+/// A title reduced for matching across databases: no tags in parentheses or brackets, no version,
+/// the trailing article moved to the front, lowercased, with punctuation as single spaces.
+enum TitleKey {
+    static func make(_ raw: String) -> String {
+        var stripped = ""
+        var depth = 0
+        for character in raw {
+            if character == "(" || character == "[" {
+                depth += 1
+                stripped.append(" ")
+            } else if character == ")" || character == "]" {
+                depth = max(0, depth - 1)
+            } else if depth == 0 {
+                stripped.append(character)
+            }
+        }
+        var title = stripped.replacingOccurrences(of: #"\bv\d+(\.\d+)*\b"#, with: " ", options: .regularExpression)
+        // "Some Game, The - The Subtitle" sorts its article last.
+        if let match = title.range(of: #", (The|A|An)\b"#, options: [.regularExpression, .caseInsensitive]) {
+            let article = title[match].dropFirst(2)
+            title = article + " " + title[..<match.lowerBound] + title[match.upperBound...]
+        }
+        title = title.lowercased().replacingOccurrences(of: "&", with: " and ")
+        return title.split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
+}
+
+/// Libretro's named box art, found by title instead of the exact Redump file name.
+/// The file listing of each repository's Named_Boxarts folder is fetched once and cached
+/// under Application Support/Nostalgia/Covers/Index; the images themselves are fetched one at a time.
+enum LibretroCovers {
+    static func url(system: GameSystem, title: String) async -> URL? {
+        let names = await Listing.shared.names(for: system)
+        let file = names.flatMap { best(in: $0, title: title) } ?? title + ".png"
+        return url(repository: system.libretroRepository, file: file)
+    }
+
+    private static func url(repository: String, file: String) -> URL? {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._()")
+        let encoded = file.addingPercentEncoding(withAllowedCharacters: allowed) ?? file
+        return URL(string: "https://raw.githubusercontent.com/libretro-thumbnails/\(repository)/master/Named_Boxarts/\(encoded)")
+    }
+
+    /// An exact name wins; otherwise the same title in the preferred region, skipping demos and prototypes.
+    static func best(in names: [String], title: String) -> String? {
+        let exact = title.lowercased() + ".png"
+        if let match = names.first(where: { $0.lowercased() == exact }) { return match }
+        let wanted = TitleKey.make(title)
+        guard !wanted.isEmpty else { return nil }
+        let regions = GameCatalog.preferredRegions(title).map { $0.lowercased() }
+        var best: (name: String, score: Int)?
+        for name in names where TitleKey.make(String(name.dropLast(4))) == wanted {
+            let lowered = name.lowercased()
+            var score = 0
+            if let rank = regions.firstIndex(where: { lowered.contains("(\($0)") || lowered.contains(", \($0)") }) {
+                score += 100 - rank * 10
+            }
+            if lowered.range(of: #"\((demo|beta|proto|sample|taikenban|trial|kiosk|preview)"#, options: .regularExpression) != nil {
+                score -= 200
+            }
+            score -= name.count / 20
+            if best == nil || score > best!.score {
+                best = (name, score)
+            }
+        }
+        return best?.name
+    }
+
+    private actor Listing {
+        static let shared = Listing()
+        private static let refreshInterval: TimeInterval = 30 * 24 * 60 * 60
+
+        private var loaded: [GameSystem: [String]] = [:]
+        private var pending: [GameSystem: Task<[String]?, Never>] = [:]
+
+        func names(for system: GameSystem) async -> [String]? {
+            if let names = loaded[system] { return names }
+            if let task = pending[system] { return await task.value }
+            let task = Task { await Self.load(system) }
+            pending[system] = task
+            let names = await task.value
+            pending[system] = nil
+            if let names { loaded[system] = names }
+            return names
+        }
+
+        private static func load(_ system: GameSystem) async -> [String]? {
+            let file = FileManager.default.homeDirectoryForCurrentUser
+                .appending(path: "Library/Application Support/Nostalgia/Covers/Index")
+                .appending(path: "\(system.rawValue).json")
+            let cached = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let cached, let modified, Date().timeIntervalSince(modified) < refreshInterval {
+                return cached
+            }
+            guard let fetched = await fetch(system.libretroRepository) else { return cached }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(fetched) {
+                try? data.write(to: file, options: .atomic)
+            }
+            return fetched
+        }
+
+        /// Two calls to GitHub's tree API: the repository root, then the Named_Boxarts folder.
+        private static func fetch(_ repository: String) async -> [String]? {
+            struct Tree: Decodable {
+                struct Entry: Decodable {
+                    var path: String
+                    var type: String
+                    var sha: String
+                }
+                var tree: [Entry]
+            }
+            func tree(_ reference: String) async -> Tree? {
+                guard let url = URL(string: "https://api.github.com/repos/libretro-thumbnails/\(repository)/git/trees/\(reference)") else {
+                    return nil
+                }
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 30
+                request.setValue("Nostalgia", forHTTPHeaderField: "User-Agent")
+                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                      let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode)
+                else { return nil }
+                return try? JSONDecoder().decode(Tree.self, from: data)
+            }
+            guard let root = await tree("master"),
+                  let folder = root.tree.first(where: { $0.path == "Named_Boxarts" && $0.type == "tree" }),
+                  let boxarts = await tree(folder.sha)
+            else { return nil }
+            let names = boxarts.tree.filter { $0.type == "blob" && $0.path.lowercased().hasSuffix(".png") }.map(\.path)
+            return names.isEmpty ? nil : names
+        }
+    }
+}
+
+extension GameSystem {
+    var libretroRepository: String {
+        switch self {
+        case .playstation: "Sony_-_PlayStation"
+        case .playstation2: "Sony_-_PlayStation_2"
+        case .dreamcast: "Sega_-_Dreamcast"
+        case .gamecube: "Nintendo_-_GameCube"
+        case .wii: "Nintendo_-_Wii"
+        }
+    }
+}
