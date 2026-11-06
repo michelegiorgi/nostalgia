@@ -365,7 +365,10 @@ private final class LaunchKeyView: NSView {
         didSet { if isRunning != oldValue { showRunningLight() } }
     }
     var searchOwnsFocus = false
-    var isGrid = false
+    var isGrid = false {
+        didSet { if isGrid != oldValue { fitTitlebarBackground() } }
+    }
+    private var hiddenTitlebarBackgrounds: [NSView] = []
     var appliedClaim = 0
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -413,6 +416,7 @@ private final class LaunchKeyView: NSView {
         ) { [weak self] note in
             guard let self, (note.object as? NSView)?.window === self.window else { return }
             self.reportInspectorWidth()
+            self.hideMainTitlebarBackground()
         })
         widthAttempts = 0
         reportInspectorWidth()
@@ -451,6 +455,34 @@ private final class LaunchKeyView: NSView {
         runningLight.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
         if runningLight.superview !== control {
             control.addSubview(runningLight)
+        }
+    }
+
+    /// The grid's scroll view gives the main column a title bar background as wide as the window.
+    /// Back in the list, AppKit keeps it full width and in front of the inspector's glass, so it is hidden there.
+    /// At launch in the list that background is empty, so hiding it changes nothing on screen.
+    private func fitTitlebarBackground() {
+        hideMainTitlebarBackground()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.hideMainTitlebarBackground()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+            self?.hideMainTitlebarBackground()
+        }
+    }
+
+    private func hideMainTitlebarBackground() {
+        guard let window else { return }
+        if isGrid {
+            hiddenTitlebarBackgrounds.forEach { $0.isHidden = false }
+            hiddenTitlebarBackgrounds.removeAll()
+            return
+        }
+        guard let split = widestVerticalSplit(in: window.contentView) else { return }
+        for view in split.subviews
+        where NSStringFromClass(type(of: view)) == "NSTitlebarBackgroundView" && view.frame.minX < 1 && !view.isHidden {
+            view.isHidden = true
+            hiddenTitlebarBackgrounds.append(view)
         }
     }
 
