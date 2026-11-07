@@ -20,13 +20,14 @@ enum GameCatalog {
         return facts
     }
 
-    /// The year, developer, and publisher from OpenVGDB, for PlayStation, GameCube, and Wii.
+    /// The year, developer, publisher, and genre from OpenVGDB, for PlayStation, GameCube, and Wii.
     static func releaseDetails(_ game: Game) -> GameDetails? {
         guard let record = openVGDB(fileName: game.fileName, stem: game.title, system: game.system) else { return nil }
         return GameDetails(
             year: record.released.flatMap(GameDetailsLookup.year(in:)),
             developer: record.developer,
-            publisher: record.publisher
+            publisher: record.publisher,
+            genre: record.genre.flatMap { GameDetails.genre($0.components(separatedBy: ",")) }
         )
     }
 
@@ -54,6 +55,7 @@ enum GameCatalog {
         var developer: String?
         var publisher: String?
         var released: String?
+        var genre: String?
         var coverURL: URL?
         var score: Int
     }
@@ -70,7 +72,7 @@ enum GameCatalog {
 
     private static func exactRelease(database: URL, systemID: Int, fileName: String, stem: String) -> ReleaseRecord? {
         let sql = """
-        SELECT r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate
+        SELECT r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate, r.releaseGenre
         FROM ROMs m
         JOIN RELEASES r ON r.romID = m.romID
         WHERE m.systemID = ?1
@@ -94,7 +96,7 @@ enum GameCatalog {
         guard !ids.isEmpty else { return nil }
         let placeholders = ids.indices.map { "?\($0 + 1)" }.joined(separator: ", ")
         let sql = """
-        SELECT r.romID, r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate
+        SELECT r.romID, r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate, r.releaseGenre
         FROM RELEASES r
         WHERE r.romID IN (\(placeholders))
         """
@@ -122,11 +124,13 @@ enum GameCatalog {
             let developer = text(statement, firstColumn + 1)
             let publisher = text(statement, firstColumn + 2)
             let released = text(statement, firstColumn + 3)
+            let genre = text(statement, firstColumn + 4)
             let known = [developer, publisher, released].compactMap { $0 }.count
             let record = ReleaseRecord(
                 developer: developer,
                 publisher: publisher,
                 released: released,
+                genre: genre,
                 coverURL: coverText.flatMap { URL(string: $0) },
                 score: regionScore(regionFor(statement), hint: hint) + (coverText == nil ? 0 : 8) + known * 4
             )

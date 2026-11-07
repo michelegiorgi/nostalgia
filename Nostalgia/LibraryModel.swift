@@ -6,6 +6,7 @@ import Observation
 final class LibraryModel {
     private static let defaultsKey = "nostalgia.librarySettings"
     private static let displayKey = "nostalgia.launchDisplay"
+    private static let lastPlayedKey = "nostalgia.lastPlayed"
 
     private(set) var games: [Game] = []
     private(set) var settings: LibrarySettings
@@ -81,7 +82,12 @@ final class LibraryModel {
                 Scanner.scan(folders: folders)
             }.value
             guard scanGeneration == generation else { return }
-            games = scanned
+            let played = Self.loadLastPlayed()
+            games = scanned.map { game in
+                var known = game
+                known.lastPlayed = played[game.path]
+                return known
+            }
             selection = selection.filter { id in scanned.contains { $0.id == id } }
             isScanning = false
             await loadDetails(scanned, generation: generation)
@@ -171,6 +177,21 @@ final class LibraryModel {
         reveal(ids: selection)
     }
 
+    /// The date of the last launch of each game, by file path, saved in the app's defaults.
+    private func markPlayed(_ game: Game) {
+        let now = Date()
+        var played = Self.loadLastPlayed()
+        played[game.path] = now
+        UserDefaults.standard.set(played, forKey: Self.lastPlayedKey)
+        if let index = games.firstIndex(where: { $0.id == game.id }) {
+            games[index].lastPlayed = now
+        }
+    }
+
+    private static func loadLastPlayed() -> [String: Date] {
+        UserDefaults.standard.dictionary(forKey: lastPlayedKey) as? [String: Date] ?? [:]
+    }
+
     func setLaunchDisplay(_ display: LaunchDisplay) {
         launchDisplay = display
         UserDefaults.standard.set(display.stored, forKey: Self.displayKey)
@@ -207,6 +228,7 @@ final class LibraryModel {
                     if running == nil { clearRunning() }
                     return
                 }
+                markPlayed(game)
                 running = LaunchedEmulator(appPath: appPath)
                 await watchUntilRunning(attempt: attempt)
             } catch {

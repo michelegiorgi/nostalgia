@@ -79,6 +79,8 @@ struct Game: Identifiable, Hashable, Sendable {
     let title: String
     let system: GameSystem
     var details = GameDetails()
+    /// When Nostalgia last started this game, kept across launches by `LibraryModel`.
+    var lastPlayed: Date?
     var year: Int? { details.year }
 
     var url: URL { URL(fileURLWithPath: path) }
@@ -88,6 +90,15 @@ struct Game: Identifiable, Hashable, Sendable {
     var yearText: String { year.map(String.init) ?? "" }
     var developerText: String { details.developer ?? "" }
     var publisherText: String { details.publisher ?? "" }
+    var genreText: String { details.genre ?? "" }
+    /// Never played sorts as the oldest.
+    var lastPlayedOrder: Date { lastPlayed ?? .distantPast }
+    var lastPlayedText: String { lastPlayed.map(Self.playedText) ?? "Never" }
+
+    /// "2 hours ago", "yesterday", "last week".
+    static func playedText(_ date: Date) -> String {
+        date.formatted(.relative(presentation: .named))
+    }
 }
 
 struct SourceFolder: Codable, Hashable, Identifiable, Sendable {

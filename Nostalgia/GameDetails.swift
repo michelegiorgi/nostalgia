@@ -1,12 +1,13 @@
 import Foundation
 
-/// The year, developer, and publisher of a game, for the list and the inspector.
+/// The year, developer, publisher, and genre of a game, for the list and the inspector.
 struct GameDetails: Codable, Hashable, Sendable {
     var year: Int?
     var developer: String?
     var publisher: String?
+    var genre: String?
 
-    var isComplete: Bool { year != nil && developer != nil && publisher != nil }
+    var isComplete: Bool { year != nil && developer != nil && publisher != nil && genre != nil }
 
     /// Keeps what is already known and takes the rest from `other`.
     mutating func fill(from other: GameDetails?) {
@@ -14,6 +15,26 @@ struct GameDetails: Codable, Hashable, Sendable {
         year = year ?? other.year
         developer = developer ?? other.developer
         publisher = publisher ?? other.publisher
+        genre = genre ?? other.genre
+    }
+
+    /// Two genres at most, each starting with a capital and without "video game", joined as DuckStation writes them:
+    /// "racing video game" becomes "Racing", and "action,adventure" becomes "Action / Adventure".
+    static func genre(_ names: [String]) -> String? {
+        var cleaned: [String] = []
+        for name in names {
+            var text = name.trimmingCharacters(in: .whitespaces)
+            for suffix in [" video game", " game"] where text.lowercased().hasSuffix(suffix) {
+                text = String(text.dropLast(suffix.count))
+                break
+            }
+            guard let first = text.first else { continue }
+            text = first.uppercased() + text.dropFirst()
+            if !cleaned.contains(where: { $0.caseInsensitiveCompare(text) == .orderedSame }) {
+                cleaned.append(text)
+            }
+        }
+        return cleaned.isEmpty ? nil : cleaned.prefix(2).joined(separator: " / ")
     }
 }
 
@@ -60,6 +81,7 @@ enum GameDetailsLookup {
     struct TitleIndex: Codable {
         var titles: [String: GameDetails] = [:]
         var names: [String: GameDetails] = [:]
+        var version: Int?
 
         mutating func add(name: String, details: GameDetails) {
             Self.merge(details, into: &names, key: name.lowercased())
@@ -134,6 +156,8 @@ enum GameDetailsLookup {
                 details.developer = quoted(trimmed)
             } else if trimmed.hasPrefix("publisher: ") {
                 details.publisher = quoted(trimmed)
+            } else if trimmed.hasPrefix("genre: ") {
+                details.genre = quoted(trimmed)
             }
         }
         flush()
@@ -149,12 +173,15 @@ enum GameDetailsLookup {
     // MARK: - Wikidata
 
     private static let refreshInterval: TimeInterval = 30 * 24 * 60 * 60
+    /// A snapshot from before genres is fetched again instead of waiting out its 30 days.
+    private static let snapshotVersion = 2
 
     private static func wikidataIndex(_ system: GameSystem, allowNetwork: Bool) async -> TitleIndex? {
         let file = cacheDirectory.appending(path: "\(system.rawValue).json")
         let cached = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(TitleIndex.self, from: $0) }
         let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let isFresh = modified.map { Date().timeIntervalSince($0) < refreshInterval } ?? false
+        let isFresh = cached?.version == snapshotVersion
+            && (modified.map { Date().timeIntervalSince($0) < refreshInterval } ?? false)
         guard allowNetwork, !isFresh || cached == nil else { return cached }
         guard let fetched = await fetchWikidata(system) else { return cached }
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
@@ -164,8 +191,8 @@ enum GameDetailsLookup {
         return fetched
     }
 
-    /// Four queries per system: titles and aliases, release dates, developers, and publishers.
-    /// All four must answer, or the old snapshot stays.
+    /// Five queries per system: titles and aliases, release dates, developers, publishers, and genres.
+    /// All five must answer, or the old snapshot stays.
     private static func fetchWikidata(_ system: GameSystem) async -> TitleIndex? {
         let platform = system.wikidataID
         let games = "?item wdt:P400 wd:\(platform) ."
@@ -185,7 +212,8 @@ enum GameDetailsLookup {
               }
               """),
               let developers = await sparql(companies(games, property: "P178")),
-              let publishers = await sparql(companies(games, property: "P123"))
+              let publishers = await sparql(companies(games, property: "P123")),
+              let genres = await sparql(genres(games))
         else { return nil }
 
         struct Item {
@@ -195,6 +223,7 @@ enum GameDetailsLookup {
             var other: Int?
             var developers: [String] = []
             var publishers: [String] = []
+            var genres: [String] = []
         }
         var items: [Substring: Item] = [:]
         for fields in labels where fields.count >= 2 {
@@ -225,12 +254,19 @@ enum GameDetailsLookup {
             }
         }
 
-        var index = TitleIndex()
+        for fields in genres where fields.count >= 2 {
+            if let name = literal(fields[1]), items[fields[0]]?.genres.contains(name) == false {
+                items[fields[0]]!.genres.append(name)
+            }
+        }
+
+        var index = TitleIndex(version: snapshotVersion)
         for item in items.values {
             let details = GameDetails(
                 year: item.own ?? item.unqualified ?? item.other,
                 developer: joined(item.developers),
-                publisher: joined(item.publishers)
+                publisher: joined(item.publishers),
+                genre: GameDetails.genre(item.genres.sorted())
             )
             guard details != GameDetails() else { continue }
             for label in item.labels { index.add(name: label, details: details) }
@@ -246,6 +282,21 @@ enum GameDetailsLookup {
           ?item wdt:\(property) ?company .
           OPTIONAL { ?company rdfs:label ?english FILTER(LANG(?english) = "en") }
           OPTIONAL { ?company rdfs:label ?common FILTER(LANG(?common) = "mul") }
+          BIND(COALESCE(?english, ?common) AS ?name)
+          FILTER(BOUND(?name))
+        }
+        """
+    }
+
+    /// Only values that are a video game genre: "survival horror" counts, the theme "zombie video game" does not.
+    private static func genres(_ games: String) -> String {
+        """
+        SELECT ?item ?name WHERE {
+          \(games)
+          ?item wdt:P136 ?genre .
+          ?genre wdt:P31 wd:Q659563 .
+          OPTIONAL { ?genre rdfs:label ?english FILTER(LANG(?english) = "en") }
+          OPTIONAL { ?genre rdfs:label ?common FILTER(LANG(?common) = "mul") }
           BIND(COALESCE(?english, ?common) AS ?name)
           FILTER(BOUND(?name))
         }

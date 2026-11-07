@@ -12,15 +12,19 @@ The name shown in the inspector and the grid is the file name without its extens
 
 ## Details
 
-The inspector shows its details in two columns of equal width, in pairs: System and Year, Developer and Publisher, File and Format. The label is Year, as in the list, not Released. A detail that isn't known shows a dash, so the others keep their place from game to game. Each detail can also be a column in the list; see [0008](0008-title-bar.md). Genre and the OpenEmu or OpenVGDB description were removed: the description was there for almost no game, and genre was not wanted.
+The inspector shows its details in two columns of equal width, in pairs: System and Year, Developer and Publisher, Genre and Last Played, File and Format. The label is Year, as in the list, not Released. A detail that isn't known shows a dash, so the others keep their place from game to game. Each detail can also be a column in the list; see [0008](0008-title-bar.md). The OpenEmu or OpenVGDB description was removed: it was there for almost no game. Genre was removed once as unwanted and came back with the two-column inspector, as the one detail every source has. Players, region, series, director, composer, and age rating were weighed for that place: players come as counts from DuckStation and only as single or multiplayer from Wikidata, region is lost when a file is renamed to its title, and the rest are missing for a quarter of the games or more.
+
+Last Played is the date Nostalgia last started the game, saved by file path in the app's defaults and written once the emulator has been opened. It reads as a relative date, such as yesterday or 2 hours ago, and Never before the first launch.
 
 The details are looked up for the whole library after each scan, not on selection, so the year column can sort. Each field comes from the first source that has it:
 
 1. A TOSEC year in the file name, such as `(2000)`.
 2. For PlayStation, DuckStation's `gamedb.yaml` inside the installed app, by name and save name.
 3. OpenVGDB, for PlayStation, GameCube, and Wii.
-4. Wikidata, for whatever is still missing: every game with that platform, fetched with four SPARQL queries per system (titles and aliases, release dates, developers, publishers), matched on English, Italian, and `mul` labels and aliases, and cached under Application Support/Nostalgia/Details for 30 days. All four queries must answer, each with one retry, or the old snapshot stays; the endpoint sometimes returns an empty body. Labels in `mul` alone were missed at first. A developer or publisher shows at most two names.
+4. Wikidata, for whatever is still missing: every game with that platform, fetched with five SPARQL queries per system (titles and aliases, release dates, developers, publishers, genres), matched on English, Italian, and `mul` labels and aliases, and cached under Application Support/Nostalgia/Details for 30 days. A snapshot written before genres were fetched is replaced at once rather than after 30 days. All five queries must answer, each with one retry, or the old snapshot stays; the endpoint sometimes returns an empty body. Labels in `mul` alone were missed at first. A developer or publisher shows at most two names.
 
 The local sources and the cached snapshot fill the details first; the network fills the rest. A Wikidata date qualified with the system wins over an unqualified one, which wins over one for another platform, and only years in the system's lifetime count. A title like "Some Game III - The Subtitle" falls back to the part before " - " only when that game's year is in the system's lifetime, so a PlayStation 2 sequel does not take the first PlayStation game's details. Libretro's database was tried first and has a year for almost none of these systems.
 
 The year is the one for that release when the source knows the region, as DuckStation and OpenVGDB do, and the first release otherwise. The names are written as each source writes them.
+
+A genre shows at most two names, joined as DuckStation writes them, as in Action / Platformer. OpenVGDB's "action,adventure" becomes Action / Adventure, and Wikidata's "racing video game" becomes Racing. From Wikidata only values that are a video game genre count: a game can be survival horror there, and also a zombie video game, which is a theme.

@@ -72,7 +72,8 @@ struct InspectorView: View {
         .frame(height: 280)
     }
 
-    /// Two columns of equal width, in pairs: System and Year, Developer and Publisher, File and Format.
+    /// Two columns of equal width, in pairs: System and Year, Developer and Publisher, Genre and Last Played,
+    /// File and Format.
     /// A detail that isn't known shows a dash, so each one keeps its place from game to game.
     private func details(for game: Game) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
@@ -83,6 +84,10 @@ struct InspectorView: View {
             GridRow {
                 cell("Developer", game.details.developer)
                 cell("Publisher", game.details.publisher)
+            }
+            GridRow {
+                cell("Genre", game.details.genre)
+                cell("Last Played", game.lastPlayedText)
             }
             GridRow {
                 cell("File", game.fileName)
