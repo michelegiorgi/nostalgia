@@ -46,14 +46,11 @@ struct InspectorView: View {
 
     private var coverView: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(.quaternary.opacity(0.45))
             if let cover {
                 Image(nsImage: cover)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .padding(8)
             } else if isLoadingCover {
                 ProgressView()
                     .controlSize(.small)
