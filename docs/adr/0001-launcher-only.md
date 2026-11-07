@@ -1,5 +1,5 @@
 # Launcher only
 
-Nostalgia lists the games already set up in DuckStation, PCSX2, Flycast, and Dolphin and starts the selected one. BIOS, controllers, and per-game options stay in the original emulator. The reference is the simple side of MAMEFrontend: one list, one launch action, not a second place to configure the emulator.
+Nostalgia lists the games already set up in DuckStation, PCSX2, Flycast, Dolphin, and Mupen64Plus and starts the selected one. BIOS, controllers, and per-game options stay in the original emulator. The reference is the simple side of MAMEFrontend: one list, one launch action, not a second place to configure the emulator.
 
 The app targets macOS 15, uses SwiftUI, and takes no third-party packages. It is not sandboxed, because it has to read the emulators' configuration and game folders.

@@ -349,6 +349,7 @@ extension GameSystem {
         case .playstation: "Q10677"
         case .playstation2: "Q10680"
         case .dreamcast: "Q184198"
+        case .nintendo64: "Q184839"
         case .gamecube: "Q182172"
         case .wii: "Q8079"
         }
@@ -360,6 +361,7 @@ extension GameSystem {
         case .playstation: 1994...2006
         case .playstation2: 2000...2014
         case .dreamcast: 1998...2007
+        case .nintendo64: 1996...2002
         case .gamecube: 2001...2008
         case .wii: 2006...2017
         }

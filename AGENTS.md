@@ -6,6 +6,7 @@ UI copy, the README, and commit subjects are English. A commit subject is only a
 
 - Changing what Nostalgia is for: [docs/adr/0001-launcher-only.md](docs/adr/0001-launcher-only.md)
 - Changing how a game starts: [docs/adr/0002-launch-commands.md](docs/adr/0002-launch-commands.md)
+- Adding an emulator or a system, or mapping the pads: [docs/adr/0010-command-line-emulators.md](docs/adr/0010-command-line-emulators.md)
 - Changing where games come from, which files count, or the system filter: [docs/adr/0003-library-import.md](docs/adr/0003-library-import.md)
 - Changing the inspector, its separator, or the accent color: [docs/adr/0004-inspector-and-accent.md](docs/adr/0004-inspector-and-accent.md)
 - Changing selection, search focus, or the arrow keys: [docs/adr/0007-list-focus.md](docs/adr/0007-list-focus.md)

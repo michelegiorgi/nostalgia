@@ -144,6 +144,7 @@ extension GameSystem {
         case .playstation: "Sony_-_PlayStation"
         case .playstation2: "Sony_-_PlayStation_2"
         case .dreamcast: "Sega_-_Dreamcast"
+        case .nintendo64: "Nintendo_-_Nintendo_64"
         case .gamecube: "Nintendo_-_GameCube"
         case .wii: "Nintendo_-_Wii"
         }

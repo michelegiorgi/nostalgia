@@ -21,13 +21,25 @@ final class LibraryModel {
 
     private var scanGeneration = UUID()
     private var running: LaunchedEmulator?
+    private var runningProcess: EmulatorProcess?
     private var stopAttempt = 0
+    /// The value of `stopAttempt` when the current game started. Stop moves `stopAttempt` past it.
+    private var launchAttempt = 0
     private var terminationObserver: NSObjectProtocol?
 
     init() {
         launchDisplay = LaunchDisplay(stored: UserDefaults.standard.string(forKey: Self.displayKey))
-        if let saved = Self.loadSaved() {
+        if var saved = Self.loadSaved() {
+            // An emulator added after these settings were saved is found where it is usually installed.
+            var found = false
+            for emulator in Emulator.allCases where saved.appPaths[emulator.rawValue] == nil {
+                if let path = ConfigImport.discover(emulator) {
+                    saved.appPaths[emulator.rawValue] = path
+                    found = true
+                }
+            }
             settings = saved
+            if found { persist() }
         } else {
             settings = ConfigImport.load()
             persist()
@@ -165,10 +177,14 @@ final class LibraryModel {
         launch(game)
     }
 
-    /// Quits the emulator from the last launch. The button stays Stop until that application exits.
+    /// Quits the emulator from the last launch. The button stays Stop until that application or process exits.
     func stop() {
         guard isRunning else { return }
         stopAttempt += 1
+        if let runningProcess {
+            runningProcess.terminate()
+            return
+        }
         guard running != nil else { return }
         quitRunningEmulator(attempt: stopAttempt, remaining: 20)
     }
@@ -202,7 +218,7 @@ final class LibraryModel {
         guard let appPath = settings.appPath(for: emulator), !appPath.isEmpty,
               FileManager.default.fileExists(atPath: appPath)
         else {
-            launchError = LaunchError.missingApp(emulator.displayName).errorDescription
+            launchError = LaunchError.missingApp(emulator).errorDescription
             return
         }
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: appPath), configuration: .init()) { _, error in
@@ -232,21 +248,35 @@ final class LibraryModel {
         isRunning = true
         stopAttempt += 1
         let attempt = stopAttempt
+        launchAttempt = attempt
         Task {
             do {
-                try await Task.detached(priority: .userInitiated) {
-                    try Launcher.launch(appPath: appPath, game: game, display: display, monitor: monitor)
-                }.value
-                guard attempt == stopAttempt, let appPath else {
-                    if attempt != stopAttempt, let appPath {
-                        await quit(LaunchedEmulator(appPath: appPath))
+                let launched = try await Task.detached(priority: .userInitiated) {
+                    try Launcher.launch(appPath: appPath, game: game, display: display, monitor: monitor) { process, status in
+                        Task { @MainActor in
+                            self.processDidExit(process, status: status)
+                        }
                     }
-                    if running == nil { clearRunning() }
+                }.value
+                switch launched {
+                case .process(let process):
+                    markPlayed(game)
+                    runningProcess = process
+                    // Stop pressed while the process was starting.
+                    if attempt != stopAttempt { process.terminate() }
+                    // The process can end before this point, and its exit was then ignored.
+                    if let status = process.exitStatus { processDidExit(process, status: status) }
                     return
+                case .application(let launchedApp):
+                    guard attempt == stopAttempt else {
+                        await quit(launchedApp)
+                        if running == nil { clearRunning() }
+                        return
+                    }
+                    markPlayed(game)
+                    running = launchedApp
+                    await watchUntilRunning(attempt: attempt)
                 }
-                markPlayed(game)
-                running = LaunchedEmulator(appPath: appPath)
-                await watchUntilRunning(attempt: attempt)
             } catch {
                 guard attempt == stopAttempt else {
                     clearRunning()
@@ -267,6 +297,16 @@ final class LibraryModel {
             }
             try? await Task.sleep(for: .milliseconds(150))
         }
+    }
+
+    /// A command-line emulator ended. A non-zero status the user did not cause with Stop is shown as an alert.
+    private func processDidExit(_ process: EmulatorProcess, status: Int32) {
+        guard runningProcess === process else { return }
+        let stopped = stopAttempt != launchAttempt
+        if status != 0, !stopped {
+            launchError = LaunchError.exited(process.emulator, status: status, output: process.output).errorDescription
+        }
+        clearRunning()
     }
 
     private func emulatorDidQuit(bundleIdentifier: String?, bundlePath: String?) {
@@ -315,6 +355,7 @@ final class LibraryModel {
 
     private func clearRunning() {
         running = nil
+        runningProcess = nil
         isRunning = false
     }
 

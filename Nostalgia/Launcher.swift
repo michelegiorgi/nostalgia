@@ -2,16 +2,27 @@ import AppKit
 import Foundation
 
 enum LaunchError: LocalizedError, Sendable {
-    case missingApp(String)
+    case missingApp(Emulator)
     case failed(String)
+    case exited(Emulator, status: Int32, output: String)
 
     var errorDescription: String? {
         switch self {
-        case .missingApp(let name):
-            return "\(name) was not found. Choose the application in Settings."
+        case .missingApp(let emulator):
+            let kind = emulator.isCommandLine ? "program" : "application"
+            return "\(emulator.displayName) was not found. Choose the \(kind) in Settings."
         case .failed(let message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? "The open command failed." : trimmed
+        case .exited(let emulator, let status, let output):
+            let lines = output
+                .split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            let errors = lines.filter { $0.localizedCaseInsensitiveContains("error") }
+            let shown = (errors.isEmpty ? lines : errors).suffix(4).joined(separator: "\n")
+            let summary = "\(emulator.displayName) quit with status \(status)."
+            return shown.isEmpty ? summary : "\(summary)\n\n\(shown)"
         }
     }
 }
@@ -159,6 +170,67 @@ struct LaunchedEmulator: Equatable, Sendable {
     }
 }
 
+/// A command-line emulator Nostalgia started itself. Its output is drained as it arrives,
+/// because a full pipe would stall the emulator, and the last few kilobytes are kept for an error.
+final class EmulatorProcess: @unchecked Sendable {
+    let emulator: Emulator
+    private let process: Process
+    private let lock = NSLock()
+    private var tail = Data()
+    private var status: Int32?
+    private static let tailLimit = 8192
+
+    init(emulator: Emulator, process: Process) {
+        self.emulator = emulator
+        self.process = process
+    }
+
+    var output: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return String(decoding: tail, as: UTF8.self)
+    }
+
+    /// The exit status, once the process has ended.
+    var exitStatus: Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        return status
+    }
+
+    fileprivate func finish(_ exitStatus: Int32) {
+        lock.lock()
+        defer { lock.unlock() }
+        status = exitStatus
+    }
+
+    fileprivate func append(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        tail.append(data)
+        if tail.count > Self.tailLimit {
+            tail.removeFirst(tail.count - Self.tailLimit)
+        }
+    }
+
+    /// SIGTERM. Mupen64Plus closes the game and writes its saves before it exits.
+    func terminate() {
+        if process.isRunning { process.terminate() }
+    }
+}
+
+/// What a launch handed the game to: an application `open` started, or a process Nostalgia owns.
+enum Launched: Sendable {
+    case application(LaunchedEmulator)
+    case process(EmulatorProcess)
+}
+
+/// The arguments and environment for a command-line emulator.
+struct EmulatorCommand: Equatable, Sendable {
+    var arguments: [String]
+    var environment: [String: String] = [:]
+}
+
 enum Launcher {
     static func bootPath(for game: Game) -> String {
         guard game.system == .playstation2, game.url.pathExtension.lowercased() == "cue" else {
@@ -184,7 +256,24 @@ enum Launcher {
                 return ["--batch", "--exec=\(path)"]
             }
             return ["--exec=\(path)"]
+        case .mupen64plus:
+            return commandLine(for: game, monitor: nil).arguments
         }
+    }
+
+    /// Mupen64Plus saves --windowed, --fullscreen, and --resolution into its own config,
+    /// so every launch passes all three. A window is always 640 by 480.
+    /// Full screen covers the monitor at its own size: SDL_VIDEO_WINDOW_POS opens the window
+    /// at the monitor's top-left corner, and the fullscreen window stays on that monitor.
+    static func commandLine(for game: Game, monitor: MonitorFrame?) -> EmulatorCommand {
+        let path = bootPath(for: game)
+        guard let monitor else {
+            return EmulatorCommand(arguments: ["--windowed", "--resolution", "640x480", path])
+        }
+        return EmulatorCommand(
+            arguments: ["--fullscreen", "--resolution", "\(monitor.width)x\(monitor.height)", path],
+            environment: ["SDL_VIDEO_WINDOW_POS": "\(monitor.screenX),\(monitor.screenY)"]
+        )
     }
 
     static func openArguments(appPath: String, game: Game, display: LaunchDisplay = .window) -> [String] {
@@ -195,17 +284,27 @@ enum Launcher {
         return ["-a", appPath, "--args"] + arguments(for: game, display: display)
     }
 
+    /// Starts the game. An application goes through `open`, which returns once it has handed the game off.
+    /// A command-line emulator runs as a child process, and `onExit` gets its status and last output when it ends.
     static func launch(
         appPath: String?,
         game: Game,
         display: LaunchDisplay = .window,
-        monitor: MonitorFrame? = nil
-    ) throws {
+        monitor: MonitorFrame? = nil,
+        onExit: @escaping @Sendable (EmulatorProcess, Int32) -> Void = { _, _ in }
+    ) throws -> Launched {
+        let emulator = game.system.emulator
         guard let appPath, !appPath.isEmpty, FileManager.default.fileExists(atPath: appPath) else {
-            throw LaunchError.missingApp(game.system.emulator.displayName)
+            throw LaunchError.missingApp(emulator)
         }
         let resolved = monitor == nil && display.monitorNumber != nil ? LaunchDisplay.window : display
-        DisplayConfig.apply(emulator: game.system.emulator, display: resolved, monitor: monitor)
+        if emulator.isCommandLine {
+            guard FileManager.default.isExecutableFile(atPath: appPath) else {
+                throw LaunchError.missingApp(emulator)
+            }
+            return try run(appPath, commandLine(for: game, monitor: resolved == .window ? nil : monitor), emulator: emulator, onExit: onExit)
+        }
+        DisplayConfig.apply(emulator: emulator, display: resolved, monitor: monitor)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         process.arguments = openArguments(appPath: appPath, game: game, display: resolved)
@@ -218,6 +317,43 @@ enum Launcher {
             let data = stderr.fileHandleForReading.readDataToEndOfFile()
             throw LaunchError.failed(String(data: data, encoding: .utf8) ?? "")
         }
+        return .application(LaunchedEmulator(appPath: appPath))
+    }
+
+    private static func run(
+        _ executable: String,
+        _ command: EmulatorCommand,
+        emulator: Emulator,
+        onExit: @escaping @Sendable (EmulatorProcess, Int32) -> Void
+    ) throws -> Launched {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = command.arguments
+        process.environment = ProcessInfo.processInfo.environment.merging(command.environment) { _, new in new }
+        process.standardInput = FileHandle.nullDevice
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        let handle = EmulatorProcess(emulator: emulator, process: process)
+        let reader = output.fileHandleForReading
+        reader.readabilityHandler = { file in
+            let data = file.availableData
+            if data.isEmpty {
+                file.readabilityHandler = nil
+            } else {
+                handle.append(data)
+            }
+        }
+        process.terminationHandler = { finished in
+            reader.readabilityHandler = nil
+            if let rest = try? reader.readToEnd(), !rest.isEmpty {
+                handle.append(rest)
+            }
+            handle.finish(finished.terminationStatus)
+            onExit(handle, finished.terminationStatus)
+        }
+        try process.run()
+        return .process(handle)
     }
 }
 
@@ -302,6 +438,9 @@ enum DisplayConfig {
                 }
                 return text
             }
+        case .mupen64plus:
+            // Passed on the command line instead. See `Launcher.commandLine(for:monitor:)`.
+            break
         }
     }
 

@@ -3,8 +3,15 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Bindable var model: LibraryModel
-    @State private var pickingApp: Emulator?
-    @State private var pickingFolder: GameSystem?
+    /// What the open panel is choosing. It outlives the panel: SwiftUI sets `isPicking` to false
+    /// before it calls the completion, so a target cleared by that binding would already be gone.
+    private enum PickTarget {
+        case app(Emulator)
+        case folder(GameSystem)
+    }
+
+    @State private var pickTarget: PickTarget?
+    @State private var isPicking = false
 
     private static let appType = UTType("com.apple.application-bundle") ?? .application
 
@@ -29,30 +36,33 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 640, height: 620)
-        .fileImporter(
-            isPresented: Binding(
-                get: { pickingApp != nil },
-                set: { if !$0 { pickingApp = nil } }
-            ),
-            allowedContentTypes: [Self.appType]
-        ) { result in
-            guard let emulator = pickingApp, case .success(let url) = result else { return }
-            model.setAppPath(emulator, path: url.path)
-        }
-        .fileImporter(
-            isPresented: Binding(
-                get: { pickingFolder != nil },
-                set: { if !$0 { pickingFolder = nil } }
-            ),
-            allowedContentTypes: [.folder]
-        ) { result in
-            guard let system = pickingFolder, case .success(let url) = result else { return }
-            model.addFolder(system: system, path: url.path)
+        // One importer for every choice. Two importers on the same view do not both present reliably.
+        .fileImporter(isPresented: $isPicking, allowedContentTypes: allowedTypes) { result in
+            guard let target = pickTarget, case .success(let url) = result else { return }
+            pickTarget = nil
+            switch target {
+            case .app(let emulator):
+                model.setAppPath(emulator, path: url.path)
+            case .folder(let system):
+                model.addFolder(system: system, path: url.path)
+            }
         }
     }
 
+    private var allowedTypes: [UTType] {
+        switch pickTarget {
+        case .app(let emulator): emulator.isCommandLine ? [.unixExecutable] : [Self.appType]
+        case .folder, nil: [.folder]
+        }
+    }
+
+    private func pick(_ target: PickTarget) {
+        pickTarget = target
+        isPicking = true
+    }
+
     private func appRow(_ emulator: Emulator) -> some View {
-        LabeledContent("Application") {
+        LabeledContent(emulator.isCommandLine ? "Program" : "Application") {
             HStack {
                 if let path = model.settings.appPath(for: emulator), !path.isEmpty {
                     Text(path)
@@ -64,7 +74,7 @@ struct SettingsView: View {
                         .foregroundStyle(.red)
                 }
                 Spacer(minLength: 8)
-                Button("Choose…") { pickingApp = emulator }
+                Button("Choose…") { pick(.app(emulator)) }
                 Button("Default") { model.restoreDefaultApp(emulator) }
             }
         }
@@ -95,7 +105,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            Button("Add Folder…") { pickingFolder = system }
+            Button("Add Folder…") { pick(.folder(system)) }
         }
         .padding(.vertical, 4)
     }

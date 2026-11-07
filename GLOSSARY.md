@@ -5,11 +5,11 @@ Nostalgia is the single window that lists games from the emulators already insta
 ## Language
 
 **Emulator**:
-DuckStation, PCSX2, Flycast, or Dolphin, the application that actually runs a game.
+DuckStation, PCSX2, Flycast, Dolphin, or Mupen64Plus, the program that actually runs a game. Mupen64Plus is a command-line emulator: an executable with no app bundle, which Nostalgia runs itself.
 _Avoid_: core, backend
 
 **System**:
-One console family Nostalgia can filter on: PlayStation, PlayStation 2, Dreamcast, GameCube, or Wii.
+One console family Nostalgia can filter on: PlayStation, PlayStation 2, Dreamcast, Nintendo 64, GameCube, or Wii.
 _Avoid_: platform, console
 
 **Game**:

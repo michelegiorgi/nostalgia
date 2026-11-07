@@ -5,6 +5,7 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
     case pcsx2
     case flycast
     case dolphin
+    case mupen64plus
 
     var id: String { rawValue }
 
@@ -14,15 +15,24 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
         case .pcsx2: "PCSX2"
         case .flycast: "Flycast"
         case .dolphin: "Dolphin"
+        case .mupen64plus: "Mupen64Plus"
         }
     }
 
-    var appFileName: String {
+    /// A command-line emulator is an executable Nostalgia runs itself, not an application `open` hands a game to.
+    var isCommandLine: Bool {
+        self == .mupen64plus
+    }
+
+    /// Where the emulator is looked for when nothing was chosen in Settings.
+    var defaultLocations: [String] {
         switch self {
-        case .duckstation: "DuckStation.app"
-        case .pcsx2: "PCSX2.app"
-        case .flycast: "Flycast.app"
-        case .dolphin: "Dolphin.app"
+        case .duckstation, .pcsx2, .flycast, .dolphin:
+            let name = "\(displayName).app"
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            return ["/Applications/\(name)", home.appending(path: "Applications/\(name)").path]
+        case .mupen64plus:
+            return ["/opt/homebrew/bin/mupen64plus", "/usr/local/bin/mupen64plus"]
         }
     }
 
@@ -35,6 +45,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
     case playstation
     case playstation2
     case dreamcast
+    case nintendo64
     case gamecube
     case wii
 
@@ -45,6 +56,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .playstation: "PlayStation"
         case .playstation2: "PlayStation 2"
         case .dreamcast: "Dreamcast"
+        case .nintendo64: "Nintendo 64"
         case .gamecube: "GameCube"
         case .wii: "Wii"
         }
@@ -55,6 +67,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .playstation: .duckstation
         case .playstation2: .pcsx2
         case .dreamcast: .flycast
+        case .nintendo64: .mupen64plus
         case .gamecube, .wii: .dolphin
         }
     }
@@ -67,6 +80,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
             ["iso", "chd", "cso", "zso", "gz", "mdf", "nrg", "cue"]
         case .dreamcast:
             ["gdi", "cdi", "chd", "cue"]
+        case .nintendo64:
+            ["z64", "n64", "v64"]
         case .gamecube, .wii:
             ["rvz", "iso", "gcm", "gcz", "wia", "wbfs", "wad", "ciso"]
         }
@@ -216,6 +231,13 @@ enum ConfigImport {
             }
         }
 
+        // Mupen64Plus keeps no game folder. Its games start in the folder OpenEmu used for them.
+        let openEmuN64 = home.appending(path: "Library/Application Support/OpenEmu/Game Library/roms/Nintendo 64")
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: openEmuN64.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            add(.nintendo64, paths: [openEmuN64.path])
+        }
+
         var appPaths: [String: String] = [:]
         for emulator in Emulator.allCases {
             if let path = discover(emulator) {
@@ -226,13 +248,7 @@ enum ConfigImport {
     }
 
     static func discover(_ emulator: Emulator) -> String? {
-        let fileManager = FileManager.default
-        let home = fileManager.homeDirectoryForCurrentUser
-        let candidates = [
-            "/Applications/\(emulator.appFileName)",
-            home.appendingPathComponent("Applications").appendingPathComponent(emulator.appFileName).path,
-        ]
-        return candidates.first { fileManager.fileExists(atPath: $0) }
+        emulator.defaultLocations.first { FileManager.default.fileExists(atPath: $0) }
     }
 
     private static func wiiFolder(beside gamecubePath: String) -> String? {

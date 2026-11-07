@@ -2,11 +2,11 @@
 
 Provisional. The app is early and the notes below will change.
 
-Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, and Dolphin, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in English.
+Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, Dolphin, and Mupen64Plus, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in English.
 
 ## What it does
 
-- Reads each emulator's ROM folders from its own configuration
+- Reads each emulator's ROM folders from its own configuration. Nintendo 64 starts from OpenEmu's ROM folder, because Mupen64Plus keeps none
 - Lists boot files only, so a `.cue` is indexed and the sibling `.bin` tracks are not
 - Launches the matching emulator in a window, or full screen on a chosen monitor. Play becomes Stop while that emulator is running, and Stop quits it. Another game does not start until it quits. Closing the emulator returns Play
 - Filters the list by system
@@ -17,7 +17,7 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 ## Requirements
 
 - macOS 15 or later
-- The emulators installed, with their game folders already set
+- The emulators installed, with their game folders already set. Mupen64Plus comes from Homebrew (`brew install mupen64plus`)
 
 ## Build
 

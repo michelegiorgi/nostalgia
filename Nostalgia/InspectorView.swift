@@ -119,7 +119,17 @@ struct InspectorView: View {
     }
 
     /// The emulator's name with a button that opens it alone, without a game.
+    /// A command-line emulator has nothing to show without a game, so it gets no button.
+    @ViewBuilder
     private func emulatorCell(_ emulator: Emulator) -> some View {
+        if emulator.isCommandLine {
+            cell("Emulator", emulator.displayName)
+        } else {
+            emulatorButtonCell(emulator)
+        }
+    }
+
+    private func emulatorButtonCell(_ emulator: Emulator) -> some View {
         actionCell(
             "Emulator",
             emulator.displayName,

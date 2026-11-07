@@ -26,6 +26,7 @@ let expected = [
     "playstation": 8,
     "playstation2": 2,
     "dreamcast": 3,
+    "nintendo64": 2,
     "gamecube": 3,
     "wii": 0,
 ]
@@ -38,8 +39,8 @@ for (key, value) in expected {
     }
 }
 print("total=\(games.count)")
-if games.count != 16 {
-    fputs("total: expected 16 (8+2+3+3), found \(games.count)\n", stderr)
+if games.count != 18 {
+    fputs("total: expected 18 (8+2+3+2+3), found \(games.count)\n", stderr)
     failed = true
 }
 
@@ -143,6 +144,33 @@ let flycast = Game(path: "/Games/C.cdi", title: "Game", system: .dreamcast)
 let flycastOpen = Launcher.openArguments(appPath: "/Applications/Test.app", game: flycast, display: fullScreen)
 if flycastOpen != ["-a", "/Applications/Test.app", "/Games/C.cdi"] {
     fputs("flycast fullscreen args: \(flycastOpen)\n", stderr)
+    failed = true
+}
+
+// Mupen64Plus saves these flags into its config, so a window launch has to pass all of them again.
+let n64 = Game(path: "/Games/F.z64", title: "Game", system: .nintendo64)
+let n64Window = Launcher.commandLine(for: n64, monitor: nil)
+if n64Window != EmulatorCommand(arguments: ["--windowed", "--resolution", "640x480", "/Games/F.z64"]) {
+    fputs("mupen64plus window: \(n64Window)\n", stderr)
+    failed = true
+}
+let n64Full = Launcher.commandLine(for: n64, monitor: MonitorFrame(
+    number: 2, originX: -2512, originY: -98, width: 2560, height: 1440, screenX: -2560, screenY: -146
+))
+if n64Full != EmulatorCommand(
+    arguments: ["--fullscreen", "--resolution", "2560x1440", "/Games/F.z64"],
+    environment: ["SDL_VIDEO_WINDOW_POS": "-2560,-146"]
+) {
+    fputs("mupen64plus full screen: \(n64Full)\n", stderr)
+    failed = true
+}
+let pluginFlags = ["--gfx", "--audio", "--input", "--rsp"]
+if (n64Window.arguments + n64Full.arguments).contains(where: { pluginFlags.contains($0) }) {
+    fputs("mupen64plus plugin flag would be saved into its config\n", stderr)
+    failed = true
+}
+if !Emulator.mupen64plus.isCommandLine || Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus] {
+    fputs("command-line emulators\n", stderr)
     failed = true
 }
 
