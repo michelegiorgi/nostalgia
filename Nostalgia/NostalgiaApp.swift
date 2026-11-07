@@ -10,7 +10,7 @@ struct NostalgiaApp: App {
                 ContentView(model: library)
             }
         }
-        .defaultSize(width: 1180, height: 680)
+        .defaultSize(width: 1039, height: 655)
         .commands {
             CommandMenu("Library") {
                 Button("Search") { library.focusSearch() }

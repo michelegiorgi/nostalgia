@@ -286,23 +286,23 @@ struct ContentView: View {
 
     private var table: some View {
         Table(displayed, selection: $model.selection, sortOrder: $sortOrder, columnCustomization: $columns) {
+            TableColumn("Year", value: \.yearText)
+                .width(min: 48, ideal: 48, max: 72)
+                .customizationID("year")
             TableColumn("Game", value: \.title)
-                .width(min: 180, ideal: 320)
+                .width(min: 180, ideal: 309)
                 .customizationID("game")
                 .disabledCustomizationBehavior(.visibility)
-            TableColumn("System", value: \.systemTitle)
-                .width(min: 110, ideal: 130, max: 170)
-                .customizationID("system")
             TableColumn("Developer", value: \.developerText)
-                .width(min: 110, ideal: 170, max: 280)
+                .width(min: 110, ideal: 160, max: 280)
                 .customizationID("developer")
+            TableColumn("System", value: \.systemTitle)
+                .width(min: 110, ideal: 119, max: 170)
+                .customizationID("system")
             TableColumn("Publisher", value: \.publisherText)
                 .width(min: 110, ideal: 170, max: 280)
                 .customizationID("publisher")
                 .defaultVisibility(.hidden)
-            TableColumn("Year", value: \.yearText)
-                .width(min: 48, ideal: 56, max: 72)
-                .customizationID("year")
             TableColumn("Format", value: \.format)
                 .width(min: 64, ideal: 72, max: 96)
                 .customizationID("format")
@@ -944,7 +944,7 @@ private final class TrailingInsetCell: NSTextFieldCell {
 
 
 /// The list's columns as the user arranged them, kept across launches. The first time, the list shows
-/// Game, System, Developer, and Year; Publisher, Format, and File can be turned on from the header's menu.
+/// Year, Game, Developer, and System; Publisher, Format, and File can be turned on from the header's menu.
 private enum ListColumns {
     private static let key = "nostalgia.listColumns"
 
