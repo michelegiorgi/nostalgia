@@ -72,28 +72,37 @@ struct InspectorView: View {
         .frame(height: 280)
     }
 
-    @ViewBuilder
+    /// Two columns of equal width, in pairs: System and Year, Developer and Publisher, File and Format.
+    /// A detail that isn't known shows a dash, so each one keeps its place from game to game.
     private func details(for game: Game) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            row("System", game.system.title)
-            row("Format", game.format)
-            row("File", game.fileName)
-            if let developer = game.details.developer { row("Developer", developer) }
-            if let publisher = game.details.publisher { row("Publisher", publisher) }
-            if let year = game.year { row("Released", String(year)) }
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow {
+                cell("System", game.system.title)
+                cell("Year", game.year.map(String.init))
+            }
+            GridRow {
+                cell("Developer", game.details.developer)
+                cell("Publisher", game.details.publisher)
+            }
+            GridRow {
+                cell("File", game.fileName)
+                cell("Format", game.format)
+            }
         }
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
+    private func cell(_ label: String, _ value: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(value)
+            Text(value ?? "—")
                 .font(.callout)
+                .foregroundStyle(value == nil ? .secondary : .primary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func load(_ game: Game?) async {

@@ -12,7 +12,7 @@ The name shown in the inspector and the grid is the file name without its extens
 
 ## Details
 
-The inspector shows Developer, Publisher, and Released. Released is the year. Each of them can also be a column in the list; see [0008](0008-title-bar.md). Genre and the OpenEmu or OpenVGDB description were removed: the description was there for almost no game, and genre was not wanted.
+The inspector shows its details in two columns of equal width, in pairs: System and Year, Developer and Publisher, File and Format. The label is Year, as in the list, not Released. A detail that isn't known shows a dash, so the others keep their place from game to game. Each detail can also be a column in the list; see [0008](0008-title-bar.md). Genre and the OpenEmu or OpenVGDB description were removed: the description was there for almost no game, and genre was not wanted.
 
 The details are looked up for the whole library after each scan, not on selection, so the year column can sort. Each field comes from the first source that has it:
 
