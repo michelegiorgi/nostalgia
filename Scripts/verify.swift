@@ -29,6 +29,7 @@ let expected = [
     "nintendo64": 2,
     "gamecube": 3,
     "wii": 0,
+    "arcade": 6,
 ]
 for (key, value) in expected {
     let got = counts[key, default: 0]
@@ -39,8 +40,8 @@ for (key, value) in expected {
     }
 }
 print("total=\(games.count)")
-if games.count != 18 {
-    fputs("total: expected 18 (8+2+3+2+3), found \(games.count)\n", stderr)
+if games.count != 24 {
+    fputs("total: expected 24 (8+2+3+2+3+6), found \(games.count)\n", stderr)
     failed = true
 }
 
@@ -150,16 +151,16 @@ if flycastOpen != ["-a", "/Applications/Test.app", "/Games/C.cdi"] {
 // Mupen64Plus saves these flags into its config, so a window launch has to pass all of them again.
 let n64 = Game(path: "/Games/F.z64", title: "Game", system: .nintendo64)
 let n64Window = Launcher.commandLine(for: n64, monitor: nil)
-if n64Window != EmulatorCommand(arguments: ["--windowed", "--resolution", "640x480", "/Games/F.z64"]) {
+let background = ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1"]
+if n64Window != EmulatorCommand(arguments: ["--windowed", "--resolution", "640x480", "/Games/F.z64"], environment: background) {
     fputs("mupen64plus window: \(n64Window)\n", stderr)
     failed = true
 }
-let n64Full = Launcher.commandLine(for: n64, monitor: MonitorFrame(
-    number: 2, originX: -2512, originY: -98, width: 2560, height: 1440, screenX: -2560, screenY: -146
-))
+let dell = MonitorFrame(number: 2, originX: -2512, originY: -98, width: 2560, height: 1440, screenX: -2560, screenY: -146)
+let n64Full = Launcher.commandLine(for: n64, monitor: dell)
 if n64Full != EmulatorCommand(
     arguments: ["--fullscreen", "--resolution", "2560x1440", "/Games/F.z64"],
-    environment: ["SDL_VIDEO_WINDOW_POS": "-2560,-146"]
+    environment: background.merging(["SDL_VIDEO_WINDOW_POS": "-2560,-146"]) { $1 }
 ) {
     fputs("mupen64plus full screen: \(n64Full)\n", stderr)
     failed = true
@@ -169,7 +170,71 @@ if (n64Window.arguments + n64Full.arguments).contains(where: { pluginFlags.conta
     fputs("mupen64plus plugin flag would be saved into its config\n", stderr)
     failed = true
 }
-if !Emulator.mupen64plus.isCommandLine || Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus] {
+// FinalBurn Neo takes the set name, not the path, and finds it in its own ROM folders.
+let arcadeGame = Game(path: "/Games/Arcade/somegame.zip", title: "Some Game", system: .arcade)
+if Launcher.commandLine(for: arcadeGame, monitor: nil) != EmulatorCommand(arguments: ["-joy", "somegame"], environment: background) {
+    fputs("fbneo window: \(Launcher.commandLine(for: arcadeGame, monitor: nil))\n", stderr)
+    failed = true
+}
+if Launcher.commandLine(for: arcadeGame, monitor: dell) != EmulatorCommand(
+    arguments: ["-joy", "-fullscreen", "somegame"],
+    environment: background.merging(["SDL_VIDEO_WINDOW_POS": "-2560,-146"]) { $1 }
+) {
+    fputs("fbneo full screen: \(Launcher.commandLine(for: arcadeGame, monitor: dell))\n", stderr)
+    failed = true
+}
+
+var parsedSets: [String: ArcadeSet] = [:]
+ArcadeList.parse("""
+\t<game isbios="yes" name="neogeo" sourcefile="neogeo/d_neogeo.cpp">
+\t\t<description>Neo Geo</description>
+\t</game>
+\t<game name="twonames" romof="neogeo">
+\t\t<description>First Name / Second-Name (Neo-Geo, ABC-083)</description>
+\t\t<year>1994</year>
+\t\t<manufacturer>Maker (Other license)</manufacturer>
+\t</game>
+\t<game name="ampersand">
+\t\t<description>This &amp; That</description>
+\t</game>
+""", into: &parsedSets)
+if parsedSets["neogeo"]?.isBIOS != true || parsedSets["twonames"]?.isBIOS != false
+    || parsedSets["twonames"]?.year != 1994 || parsedSets["twonames"]?.manufacturer != "Maker (Other license)"
+    || parsedSets["ampersand"]?.title != "This & That" {
+    fputs("arcade list parse: \(parsedSets)\n", stderr)
+    failed = true
+}
+let arcadeGames = games.filter { $0.system == .arcade }
+if arcadeGames.contains(where: { $0.fileName == "neogeo.zip" }) {
+    fputs("the Neo Geo BIOS is listed as a game\n", stderr)
+    failed = true
+}
+if arcadeGames.first(where: { $0.fileName == "somegame.zip" })?.title != "Some Game - Subtitle" {
+    fputs("arcade title is not FinalBurn Neo's name\n", stderr)
+    failed = true
+}
+// The title drops the cartridge codes; the cover is still looked up by the full name.
+let somegame2 = arcadeGames.first { $0.fileName == "somegame2.zip" }
+if somegame2?.title != "Some Game - Subtitle/II"
+    || somegame2?.coverTitle != "Some Game - Subtitle/II (ABC-1234 ~ ABH-1234)" {
+    fputs("arcade short title: \(String(describing: somegame2?.title)) / \(String(describing: somegame2?.coverTitle))\n", stderr)
+    failed = true
+}
+if ArcadeList.displayTitle("First Name / Second-Name (Neo-Geo, ABC-083)") != "First Name"
+    || ArcadeList.displayTitle("First Name / Second Name / Third Name (ABC-004 ~ ABH-004)") != "First Name"
+    || ArcadeList.displayTitle("Some Game") != "Some Game"
+    || ArcadeList.displayTitle("(Prototype)") != "(Prototype)" {
+    fputs("arcade display title\n", stderr)
+    failed = true
+}
+
+if LibretroCovers.fileName("First Name / Second-Name (Neo-Geo, ABC-083)") != "First Name _ Second-Name (Neo-Geo, ABC-083).png"
+    || LibretroCovers.fileName("Some Game - Subtitle/II") != "Some Game - Subtitle_II.png" {
+    fputs("libretro file name\n", stderr)
+    failed = true
+}
+
+if Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus, .fbneo] {
     fputs("command-line emulators\n", stderr)
     failed = true
 }

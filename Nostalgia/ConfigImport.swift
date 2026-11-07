@@ -6,6 +6,7 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
     case flycast
     case dolphin
     case mupen64plus
+    case fbneo
 
     var id: String { rawValue }
 
@@ -16,12 +17,16 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
         case .flycast: "Flycast"
         case .dolphin: "Dolphin"
         case .mupen64plus: "Mupen64Plus"
+        case .fbneo: "FinalBurn Neo"
         }
     }
 
     /// A command-line emulator is an executable Nostalgia runs itself, not an application `open` hands a game to.
     var isCommandLine: Bool {
-        self == .mupen64plus
+        switch self {
+        case .duckstation, .pcsx2, .flycast, .dolphin: false
+        case .mupen64plus, .fbneo: true
+        }
     }
 
     /// Where the emulator is looked for when nothing was chosen in Settings.
@@ -33,6 +38,10 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
             return ["/Applications/\(name)", home.appending(path: "Applications/\(name)").path]
         case .mupen64plus:
             return ["/opt/homebrew/bin/mupen64plus", "/usr/local/bin/mupen64plus"]
+        case .fbneo:
+            // Built from source; see docs/adr/0010-command-line-emulators.md.
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            return [home.appending(path: ".local/bin/fbneo").path, "/opt/homebrew/bin/fbneo", "/usr/local/bin/fbneo"]
         }
     }
 
@@ -48,6 +57,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
     case nintendo64
     case gamecube
     case wii
+    case arcade
 
     var id: String { rawValue }
 
@@ -59,6 +69,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .nintendo64: "Nintendo 64"
         case .gamecube: "GameCube"
         case .wii: "Wii"
+        case .arcade: "Arcade"
         }
     }
 
@@ -69,6 +80,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .dreamcast: .flycast
         case .nintendo64: .mupen64plus
         case .gamecube, .wii: .dolphin
+        case .arcade: .fbneo
         }
     }
 
@@ -84,6 +96,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
             ["z64", "n64", "v64"]
         case .gamecube, .wii:
             ["rvz", "iso", "gcm", "gcz", "wia", "wbfs", "wad", "ciso"]
+        case .arcade:
+            ["zip", "7z"]
         }
     }
 }
@@ -96,6 +110,8 @@ struct Game: Identifiable, Hashable, Sendable {
     var details = GameDetails()
     /// When Nostalgia last started this game, kept across launches by `LibraryModel`.
     var lastPlayed: Date?
+    /// The catalog's full name when the title shortens it, as for an arcade set. Covers are named after it.
+    var fullTitle: String?
     var year: Int? { details.year }
 
     var url: URL { URL(fileURLWithPath: path) }
@@ -110,6 +126,7 @@ struct Game: Identifiable, Hashable, Sendable {
     /// Never played sorts as the oldest.
     var lastPlayedOrder: Date { lastPlayed ?? .distantPast }
     var lastPlayedText: String { lastPlayed.map(Self.playedText) ?? "Never" }
+    var coverTitle: String { fullTitle ?? title }
 
     /// "2 hours ago", "yesterday", "last week".
     static func playedText(_ date: Date) -> String {
@@ -231,6 +248,10 @@ enum ConfigImport {
             }
         }
 
+        if let text = read(home.appending(path: "Library/Application Support/fbneo/config/fbneo.ini")) {
+            add(.arcade, paths: fbneoRomPaths(text))
+        }
+
         // Mupen64Plus keeps no game folder. Its games start in the folder OpenEmu used for them.
         let openEmuN64 = home.appending(path: "Library/Application Support/OpenEmu/Game Library/roms/Nintendo 64")
         var isDirectory: ObjCBool = false
@@ -245,6 +266,22 @@ enum ConfigImport {
             }
         }
         return LibrarySettings(appPaths: appPaths, folders: folders)
+    }
+
+    /// FinalBurn Neo writes `szAppRomPaths[0]` to `szAppRomPaths[19]` as "key value" lines, not "key = value".
+    /// Its relative default `roms/` and the default `/usr/local/share/roms/` are left out unless the folder exists.
+    static func fbneoRomPaths(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+            guard line.hasPrefix("szAppRomPaths[") else { return nil }
+            guard let space = line.firstIndex(of: " ") else { return nil }
+            let path = String(line[line.index(after: space)...]).trimmingCharacters(in: .whitespaces)
+            guard path.hasPrefix("/") else { return nil }
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                return nil
+            }
+            return PathList.normalize(path)
+        }
     }
 
     static func discover(_ emulator: Emulator) -> String? {

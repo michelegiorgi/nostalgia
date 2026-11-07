@@ -10,11 +10,13 @@ struct GameFacts: Sendable, Equatable {
 
 enum GameCatalog {
     static func lookup(_ game: Game) async -> GameFacts {
-        var facts = GameFacts(coverFile: openEmuCover(matching: game.fileName), coverURLs: [])
+        // OpenEmu's art for an arcade set is the title screen, not a cover; libretro has the flyer.
+        let openEmu = game.system == .arcade ? nil : openEmuCover(matching: game.fileName)
+        var facts = GameFacts(coverFile: openEmu, coverURLs: [])
         if facts.coverFile == nil, let cover = openVGDB(fileName: game.fileName, stem: game.title, system: game.system)?.coverURL {
             facts.coverURLs.append(cover)
         }
-        if facts.coverFile == nil, let libretro = await LibretroCovers.url(system: game.system, title: game.title) {
+        if facts.coverFile == nil, let libretro = await LibretroCovers.url(system: game.system, title: game.coverTitle) {
             facts.coverURLs.append(libretro)
         }
         return facts
@@ -183,7 +185,7 @@ enum GameCatalog {
         case .nintendo64: 23
         case .gamecube: 22
         case .wii: 28
-        case .playstation2, .dreamcast: nil
+        case .playstation2, .dreamcast, .arcade: nil
         }
     }
 

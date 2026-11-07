@@ -39,7 +39,7 @@ struct GameDetails: Codable, Hashable, Sendable {
 }
 
 /// Looks up the details of every game in the library. Each field comes from the first source that has it:
-/// a TOSEC year in the file name, DuckStation's game database, OpenVGDB, then a Wikidata snapshot
+/// a TOSEC year in the file name, DuckStation's game database, FinalBurn Neo's game list, OpenVGDB, then a Wikidata snapshot
 /// per system cached under Application Support/Nostalgia/Details.
 enum GameDetailsLookup {
     /// With `allowNetwork` false, only local sources and an existing Wikidata snapshot are read.
@@ -55,6 +55,9 @@ enum GameDetailsLookup {
                     duckStation = duckStationIndex(appPath: duckStationApp) ?? TitleIndex()
                 }
                 details.fill(from: duckStation?.details(for: game.title, system: game.system))
+            }
+            if game.system == .arcade, let set = ArcadeList.shared[game.url.deletingPathExtension().lastPathComponent] {
+                details.fill(from: GameDetails(year: set.year, publisher: set.manufacturer))
             }
             if !details.isComplete {
                 details.fill(from: GameCatalog.releaseDetails(game))
@@ -352,6 +355,7 @@ extension GameSystem {
         case .nintendo64: "Q184839"
         case .gamecube: "Q182172"
         case .wii: "Q8079"
+        case .arcade: "Q192851"
         }
     }
 
@@ -364,6 +368,7 @@ extension GameSystem {
         case .nintendo64: 1996...2002
         case .gamecube: 2001...2008
         case .wii: 2006...2017
+        case .arcade: 1971...2030
         }
     }
 }

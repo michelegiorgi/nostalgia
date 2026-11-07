@@ -2,13 +2,13 @@
 
 A cover is loaded when a game is selected, or when its cell is on screen in the grid, not for the whole library. The first source that has one wins.
 
-OpenEmu's `Library.storedata` matches the game's filename to the ROM location and uses the local artwork file when that row has one. OpenVGDB is next, for PlayStation, GameCube, and Wii only: an exact filename, then the same title with the parenthetical groups removed, preferring the region named in the filename and otherwise Europe, Italy, then USA. PlayStation 2 and Dreamcast are not in that database.
+OpenEmu's `Library.storedata` matches the game's filename to the ROM location and uses the local artwork file when that row has one. Arcade skips it: OpenEmu's art for an arcade set is the title screen from `clobber/arcade-titles`, and the cover is the flyer in Libretro's `FBNeo_-_Arcade_Games`. OpenVGDB is next, for PlayStation, GameCube, and Wii only: an exact filename, then the same title with the parenthetical groups removed, preferring the region named in the filename and otherwise Europe, Italy, then USA. PlayStation 2 and Dreamcast are not in that database.
 
-Otherwise the image is the Libretro named box art for that system, fetched once and cached under Application Support/Nostalgia/Covers. A miss keeps the placeholder. The whole thumbnail repositories are not downloaded, only the list of file names in each repository's `Named_Boxarts` folder: two calls to GitHub's tree API per system, cached under Covers/Index for 30 days. A file with the game's exact name wins; otherwise the file with the same title once tags, versions, and punctuation are dropped and a trailing ", The" is moved to the front, preferring the region named in the filename and otherwise Europe, Italy, then USA, and never a demo or prototype. Asking for the exact Redump name alone lost every cover once the files were renamed to plain titles, and Dreamcast games, named that way from the start, never had one. Without the list, the exact name is still tried.
+Otherwise the image is the Libretro named box art for that system, fetched once and cached under Application Support/Nostalgia/Covers. A miss keeps the placeholder. The whole thumbnail repositories are not downloaded, only the list of file names in each repository's `Named_Boxarts` folder: two calls to GitHub's tree API per system, cached under Covers/Index for 30 days. A file with the game's exact name wins, written as Libretro writes it, with each of `&*/:`<>?\|"` as an underscore, so "First Name / Second-Name" finds "First Name _ Second-Name.png"; otherwise the file with the same title once tags, versions, and punctuation are dropped and a trailing ", The" is moved to the front, preferring the region named in the filename and otherwise Europe, Italy, then USA, and never a demo or prototype. Asking for the exact Redump name alone lost every cover once the files were renamed to plain titles, and Dreamcast games, named that way from the start, never had one. Without the list, the exact name is still tried.
 
 The same title key matches OpenVGDB, so "The Some Game - The Subtitle" finds "Some Game, The - The Subtitle".
 
-The name shown in the inspector and the grid is the file name without its extension, as in the list. The catalog title used to replace it, and the grid dropped the tags in parentheses; both were removed so a renamed file reads as the user named it.
+The name shown in the inspector and the grid is the file name without its extension, as in the list. The catalog title used to replace it, and the grid dropped the tags in parentheses; both were removed so a renamed file reads as the user named it. Arcade is the exception, titled by FinalBurn Neo's name for the set; see [0003](0003-library-import.md).
 
 ## Details
 
@@ -19,7 +19,7 @@ Last Played is the date Nostalgia last started the game, saved by file path in t
 The details are looked up for the whole library after each scan, not on selection, so the year column can sort. Each field comes from the first source that has it:
 
 1. A TOSEC year in the file name, such as `(2000)`.
-2. For PlayStation, DuckStation's `gamedb.yaml` inside the installed app, by name and save name.
+2. For PlayStation, DuckStation's `gamedb.yaml` inside the installed app, by name and save name. For Arcade, the year and the manufacturer, as publisher, from FinalBurn Neo's DATs.
 3. OpenVGDB, for PlayStation, GameCube, and Wii.
 4. Wikidata, for whatever is still missing: every game with that platform, fetched with five SPARQL queries per system (titles and aliases, release dates, developers, publishers, genres), matched on English, Italian, and `mul` labels and aliases, and cached under Application Support/Nostalgia/Details for 30 days. A snapshot written before genres were fetched is replaced at once rather than after 30 days. All five queries must answer, each with one retry, or the old snapshot stays; the endpoint sometimes returns an empty body. Labels in `mul` alone were missed at first. A developer or publisher shows at most two names.
 

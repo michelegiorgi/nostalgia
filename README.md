@@ -2,7 +2,7 @@
 
 Provisional. The app is early and the notes below will change.
 
-Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, Dolphin, and Mupen64Plus, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in English.
+Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, Dolphin, Mupen64Plus, and FinalBurn Neo, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in English.
 
 ## What it does
 
@@ -17,7 +17,7 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 ## Requirements
 
 - macOS 15 or later
-- The emulators installed, with their game folders already set. Mupen64Plus comes from Homebrew (`brew install mupen64plus`)
+- The emulators installed, with their game folders already set. Mupen64Plus comes from Homebrew (`brew install mupen64plus`). FinalBurn Neo is built from source with a small local patch; the steps are in `docs/adr/0010-command-line-emulators.md`
 
 ## Build
 

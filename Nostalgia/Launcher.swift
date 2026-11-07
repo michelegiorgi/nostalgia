@@ -256,24 +256,43 @@ enum Launcher {
                 return ["--batch", "--exec=\(path)"]
             }
             return ["--exec=\(path)"]
-        case .mupen64plus:
+        case .mupen64plus, .fbneo:
             return commandLine(for: game, monitor: nil).arguments
         }
     }
 
-    /// Mupen64Plus saves --windowed, --fullscreen, and --resolution into its own config,
-    /// so every launch passes all three. A window is always 640 by 480.
-    /// Full screen covers the monitor at its own size: SDL_VIDEO_WINDOW_POS opens the window
-    /// at the monitor's top-left corner, and the fullscreen window stays on that monitor.
+    /// Every command-line emulator reads the pads through SDL. Nostalgia starts it as a child
+    /// process that does not become the active app, and on macOS the pads in Switch mode only
+    /// reach the active app unless SDL is told to take background events.
+    /// Full screen puts the window at the monitor's top-left corner with SDL_VIDEO_WINDOW_POS,
+    /// and the fullscreen window stays on that monitor.
     static func commandLine(for game: Game, monitor: MonitorFrame?) -> EmulatorCommand {
-        let path = bootPath(for: game)
-        guard let monitor else {
-            return EmulatorCommand(arguments: ["--windowed", "--resolution", "640x480", path])
+        var environment = ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1"]
+        if let monitor {
+            environment["SDL_VIDEO_WINDOW_POS"] = "\(monitor.screenX),\(monitor.screenY)"
         }
-        return EmulatorCommand(
-            arguments: ["--fullscreen", "--resolution", "\(monitor.width)x\(monitor.height)", path],
-            environment: ["SDL_VIDEO_WINDOW_POS": "\(monitor.screenX),\(monitor.screenY)"]
-        )
+        let path = bootPath(for: game)
+        switch game.system.emulator {
+        case .fbneo:
+            // FinalBurn Neo takes the set name and finds the archive in its own ROM folders.
+            // -joy is not saved; -fullscreen turns off saving fbneo.ini for that run.
+            let set = game.url.deletingPathExtension().lastPathComponent
+            return EmulatorCommand(
+                arguments: monitor == nil ? ["-joy", set] : ["-joy", "-fullscreen", set],
+                environment: environment
+            )
+        default:
+            // Mupen64Plus saves --windowed, --fullscreen, and --resolution into its own config,
+            // so every launch passes all three. A window is always 640 by 480, and full screen
+            // asks for the monitor's own size.
+            guard let monitor else {
+                return EmulatorCommand(arguments: ["--windowed", "--resolution", "640x480", path], environment: environment)
+            }
+            return EmulatorCommand(
+                arguments: ["--fullscreen", "--resolution", "\(monitor.width)x\(monitor.height)", path],
+                environment: environment
+            )
+        }
     }
 
     static func openArguments(appPath: String, game: Game, display: LaunchDisplay = .window) -> [String] {
@@ -438,7 +457,7 @@ enum DisplayConfig {
                 }
                 return text
             }
-        case .mupen64plus:
+        case .mupen64plus, .fbneo:
             // Passed on the command line instead. See `Launcher.commandLine(for:monitor:)`.
             break
         }

@@ -33,8 +33,15 @@ enum TitleKey {
 enum LibretroCovers {
     static func url(system: GameSystem, title: String) async -> URL? {
         let names = await Listing.shared.names(for: system)
-        let file = names.flatMap { best(in: $0, title: title) } ?? title + ".png"
+        let file = names.flatMap { best(in: $0, title: title) } ?? fileName(title)
         return url(repository: system.libretroRepository, file: file)
+    }
+
+    /// Libretro's file name for a title: each of &*/:`<>?\|" becomes an underscore,
+    /// so "First Name / Second-Name" is stored as "First Name _ Second-Name.png".
+    static func fileName(_ title: String) -> String {
+        let replaced = Set("&*/:`<>?\\|\"")
+        return String(title.map { replaced.contains($0) ? "_" : $0 }) + ".png"
     }
 
     private static func url(repository: String, file: String) -> URL? {
@@ -46,7 +53,7 @@ enum LibretroCovers {
 
     /// An exact name wins; otherwise the same title in the preferred region, skipping demos and prototypes.
     static func best(in names: [String], title: String) -> String? {
-        let exact = title.lowercased() + ".png"
+        let exact = fileName(title).lowercased()
         if let match = names.first(where: { $0.lowercased() == exact }) { return match }
         let wanted = TitleKey.make(title)
         guard !wanted.isEmpty else { return nil }
@@ -147,6 +154,7 @@ extension GameSystem {
         case .nintendo64: "Nintendo_-_Nintendo_64"
         case .gamecube: "Nintendo_-_GameCube"
         case .wii: "Nintendo_-_Wii"
+        case .arcade: "FBNeo_-_Arcade_Games"
         }
     }
 }

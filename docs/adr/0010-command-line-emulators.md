@@ -1,6 +1,6 @@
 # Command-line emulators
 
-OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one.
+OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second.
 
 ## Why OpenEmu went
 
@@ -30,10 +30,31 @@ Emulators ship auto-config files written for older SDL numbering. Mupen64Plus ma
 3. Write the manual mapping, start a game, and read the emulator's log for the manual config and rumble. Rumble only shows in games that support it. Nintendo 64 games from before the Rumble Pak never ask for it.
 4. Diff the config file before and after runs with each flag Nostalgia might pass. Mupen64Plus writes `--gfx`, `--windowed`, `--fullscreen`, and `--resolution` back into `mupen64plus.cfg` when it exits. A flag that persists is either passed on every launch or never passed.
 5. Send SIGTERM to a running game. It has to exit 0 and keep its saves, because that is Stop. Mupen64Plus ignores SIGINT.
-6. Find how the emulator picks a monitor for full screen, then check where the window lands with `swift Scripts/windows.swift <pid>`. Do not use screenshots. A full-screen window is at layer 25 and matches the monitor's frame. For an SDL2 core, `SDL_VIDEO_WINDOW_POS` at the monitor's top-left plus a resolution equal to the monitor's size works, and `SDL_VIDEO_FULLSCREEN_DISPLAY` does not.
-7. In Nostalgia, add the `Emulator` case (`isCommandLine`, `defaultLocations`) and the `GameSystem` case (title, boot extensions, Wikidata ID, years, libretro thumbnail repository, OpenVGDB system ID). Add `Launcher.commandLine` arguments for the emulator, and a default folder at OpenEmu's `Game Library/roms/<System>` in `ConfigImport`. Then add the expected count and arguments to `Scripts/verify.swift`.
+6. Find how the emulator picks a monitor for full screen, then check where the window lands with `swift Scripts/windows.swift <pid>`. Do not use screenshots. A full-screen window matches the monitor's frame: at layer 25 for exclusive full screen (Mupen64Plus), at layer 0 for desktop full screen (FinalBurn Neo). `SDL_VIDEO_WINDOW_POS` is not an SDL feature; Mupen64Plus reads it, and FinalBurn Neo reads it only with the local patch. `SDL_VIDEO_FULLSCREEN_DISPLAY` does not work through sdl2-compat. An emulator that centres its window on the main display needs the same kind of patch.
+7. Launch it from a shell in the background, as Nostalgia does, and check the pads still answer. The child process does not become the active app, and the pads in Switch mode reach only the active app unless `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` is set, which `Launcher.commandLine` passes to every command-line emulator.
+8. In Nostalgia, add the `Emulator` case (`isCommandLine`, `defaultLocations`) and the `GameSystem` case (title, boot extensions, Wikidata ID, years, libretro thumbnail repository, OpenVGDB system ID). Add `Launcher.commandLine` arguments for the emulator, and a default folder at OpenEmu's `Game Library/roms/<System>` in `ConfigImport`. Then add the expected count and arguments to `Scripts/verify.swift`.
 
 Saved settings keep their folders, so a new system's folder shows up after Reread from the emulators, or after adding it in Settings. A missing emulator path is filled in at launch.
+
+## Arcade with FinalBurn Neo
+
+MAME was rejected as too general. FinalBurn Neo has no Homebrew formula and no current macOS release; its own macOS app (`fbn-mac`) has no joystick support. The SDL2 port in the main repository is built from source:
+
+```
+git clone https://github.com/finalburnneo/FBNeo.git ~/.local/src/FBNeo
+brew install sdl2_image
+cd ~/.local/src/FBNeo && make sdl2 -j$(sysctl -n hw.ncpu)
+ln -s ~/.local/src/FBNeo/fbneo ~/.local/bin/fbneo
+~/.local/bin/fbneo -dat
+```
+
+Run `make sdl2` from the top makefile, not `make -f makefile.sdl2`, which skips generating the driver list. On a fresh clone the first `-j` run can stop on `driverlist.h` because `src/dep/generated` did not exist yet; run it again. `fbneo -dat` writes the DATs Nostalgia reads for titles and BIOS sets; run it again after an update.
+
+The local commit "Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set" patches `src/intf/video/sdl/vid_sdl2.cpp` so the window opens at that point and is not re-centred afterwards. Without it, full screen always lands on the menu bar display. Update with `git pull --rebase` so the commit stays on top, then rebuild.
+
+The ROM folder is `szAppRomPaths[0]` in `~/Library/Application Support/fbneo/config/fbneo.ini`, set to OpenEmu's `Game Library/roms/Arcade/`. FinalBurn Neo writes its defaults there the first time a game fails to load.
+
+FinalBurn Neo maps the pads itself through SDL's game controller layer: Select is coin, Start is start, B, A, Y, and X are buttons 1 to 4, and the left stick and the D-pad move. It resolves those buttons only for the pads that are on at that moment, and on the first launch of a game it saves the mapping in `config/games/<set>.ini` and keeps it from then on. A game first started with one pad gets player 2 on raw buttons 6 and 7 (Start and L3). The first launch of each game is made with both pads on; a game that got the wrong mapping is fixed by deleting its `.ini`.
 
 ## Nintendo 64 choices
 

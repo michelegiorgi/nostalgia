@@ -5,11 +5,11 @@ Nostalgia is the single window that lists games from the emulators already insta
 ## Language
 
 **Emulator**:
-DuckStation, PCSX2, Flycast, Dolphin, or Mupen64Plus, the program that actually runs a game. Mupen64Plus is a command-line emulator: an executable with no app bundle, which Nostalgia runs itself.
+DuckStation, PCSX2, Flycast, Dolphin, Mupen64Plus, or FinalBurn Neo, the program that actually runs a game. Mupen64Plus and FinalBurn Neo are command-line emulators: executables with no app bundle, which Nostalgia runs itself.
 _Avoid_: core, backend
 
 **System**:
-One console family Nostalgia can filter on: PlayStation, PlayStation 2, Dreamcast, Nintendo 64, GameCube, or Wii.
+One console family Nostalgia can filter on: PlayStation, PlayStation 2, Dreamcast, Nintendo 64, GameCube, Wii, or Arcade. Arcade is every set FinalBurn Neo runs, Neo Geo included.
 _Avoid_: platform, console
 
 **Game**:
@@ -19,6 +19,10 @@ _Avoid_: ROM, as the name of the row; title, when what is meant is the file
 **Boot file**:
 The file an emulator opens to start a game, such as a cue sheet, a disc image, or a GameCube disc.
 _Avoid_: track, dump
+
+**BIOS set**:
+An arcade archive a game needs and that is not a game itself, such as `neogeo.zip`.
+_Avoid_: system ROM, firmware
 
 **Track**:
 A file that belongs to a boot file and is not itself a game, such as a `.bin` next to a `.cue`.

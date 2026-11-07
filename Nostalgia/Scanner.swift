@@ -1,8 +1,11 @@
 import Foundation
 
 enum Scanner {
-    static func scan(folders: [SourceFolder]) -> [Game] {
+    /// An arcade set is titled from FinalBurn Neo's game list, and a BIOS set is not a game.
+    /// `arcade` defaults to that list, read only when there is an Arcade folder.
+    static func scan(folders: [SourceFolder], arcade: [String: ArcadeSet]? = nil) -> [Game] {
         let fileManager = FileManager.default
+        let arcadeSets = arcade ?? (folders.contains { $0.system == .arcade } ? ArcadeList.shared : [:])
         var games: [Game] = []
         var seen: Set<String> = []
 
@@ -25,12 +28,20 @@ enum Scanner {
                 let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isHiddenKey])
                 if values?.isHidden == true || values?.isRegularFile == false { continue }
                 let path = url.standardizedFileURL.path
+                let stem = url.deletingPathExtension().lastPathComponent
+                var title = stem
+                var fullTitle: String?
+                if folder.system == .arcade, let set = arcadeSets[stem] {
+                    if set.isBIOS { continue }
+                    if let name = set.title {
+                        title = ArcadeList.displayTitle(name)
+                        fullTitle = name
+                    }
+                }
                 guard seen.insert(path).inserted else { continue }
-                games.append(Game(
-                    path: path,
-                    title: url.deletingPathExtension().lastPathComponent,
-                    system: folder.system
-                ))
+                var game = Game(path: path, title: title, system: folder.system)
+                game.fullTitle = fullTitle
+                games.append(game)
             }
         }
 
