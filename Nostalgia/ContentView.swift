@@ -315,6 +315,10 @@ struct ContentView: View {
                 .width(min: 90, ideal: 110, max: 160)
                 .customizationID("lastPlayed")
                 .defaultVisibility(.hidden)
+            TableColumn("Emulator", value: \.emulatorText)
+                .width(min: 80, ideal: 100, max: 140)
+                .customizationID("emulator")
+                .defaultVisibility(.hidden)
             TableColumn("Format", value: \.format)
                 .width(min: 64, ideal: 72, max: 96)
                 .customizationID("format")
@@ -981,8 +985,8 @@ private final class TrailingInsetCell: NSTextFieldCell {
 
 
 /// The list's columns as the user arranged them, kept across launches. The first time, the list shows
-/// Year, Game, Developer, and System; Publisher, Genre, Last Played, Format, and File can be turned on
-/// from the header's menu.
+/// Year, Game, Developer, and System; Publisher, Genre, Last Played, Emulator, Format, and File can be
+/// turned on from the header's menu.
 private enum ListColumns {
     private static let key = "nostalgia.listColumns"
 

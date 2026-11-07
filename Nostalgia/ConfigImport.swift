@@ -91,6 +91,7 @@ struct Game: Identifiable, Hashable, Sendable {
     var developerText: String { details.developer ?? "" }
     var publisherText: String { details.publisher ?? "" }
     var genreText: String { details.genre ?? "" }
+    var emulatorText: String { system.emulator.displayName }
     /// Never played sorts as the oldest.
     var lastPlayedOrder: Date { lastPlayed ?? .distantPast }
     var lastPlayedText: String { lastPlayed.map(Self.playedText) ?? "Never" }
