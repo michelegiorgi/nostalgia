@@ -223,8 +223,8 @@ final class LibraryModel {
         }
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: appPath), configuration: .init()) { _, error in
             guard let error else { return }
-            Task { @MainActor [weak self] in
-                self?.launchError = error.localizedDescription
+            Task { @MainActor in
+                self.launchError = error.localizedDescription
             }
         }
     }

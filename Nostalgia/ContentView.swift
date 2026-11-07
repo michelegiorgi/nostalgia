@@ -505,13 +505,17 @@ private final class LaunchKeyView: NSView {
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         guard window != nil else { return }
-        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        if let keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             guard let self else { return event }
             return self.handleKey(event)
-        })
-        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+        }) {
+            monitors.append(keyMonitor)
+        }
+        if let clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             self?.handleClick(event) ?? event
-        })
+        }) {
+            monitors.append(clickMonitor)
+        }
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         observers.append(NotificationCenter.default.addObserver(
