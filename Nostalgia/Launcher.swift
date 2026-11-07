@@ -99,8 +99,12 @@ struct MonitorFrame: Identifiable, Hashable, Sendable {
 
     var id: Int { number }
 
-    var menuTitle: String {
-        name.isEmpty ? "Full Screen Monitor \(number)" : "Full Screen Monitor \(number), \(name)"
+    /// "Full Screen on <display name>". A display without a name, or one that shares its name
+    /// with another connected display, is told apart by its number.
+    func menuTitle(among monitors: [MonitorFrame]) -> String {
+        if name.isEmpty { return "Full Screen on Monitor \(number)" }
+        let shared = monitors.contains { $0.number != number && $0.name == name }
+        return shared ? "Full Screen on \(name) (\(number))" : "Full Screen on \(name)"
     }
 
     @MainActor

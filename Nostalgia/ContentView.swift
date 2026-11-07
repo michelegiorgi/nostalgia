@@ -138,7 +138,7 @@ struct ContentView: View {
             Picker("Display", selection: displaySelection) {
                 Text("Window").tag(LaunchDisplay.window)
                 ForEach(monitors) { monitor in
-                    Text(monitor.menuTitle)
+                    Text(monitor.menuTitle(among: monitors))
                         .tag(LaunchDisplay.fullScreen(monitor: monitor.number))
                 }
             }
