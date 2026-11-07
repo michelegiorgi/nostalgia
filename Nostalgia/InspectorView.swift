@@ -4,6 +4,7 @@ import SwiftUI
 struct InspectorView: View {
     var game: Game?
     var onReveal: (Game) -> Void
+    var onOpenEmulator: (Emulator) -> Void
 
     @State private var cover: NSImage?
     @State private var isLoadingCover = false
@@ -26,7 +27,6 @@ struct InspectorView: View {
                             .font(.title3.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                         details(for: game)
-                        Button("Show in Finder") { onReveal(game) }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,7 +70,7 @@ struct InspectorView: View {
     }
 
     /// Two columns of equal width, in pairs: System and Year, Developer and Publisher, Genre and Last Played,
-    /// File and Format.
+    /// File and Format, then Emulator on a row of its own.
     /// A detail that isn't known shows a dash, so each one keeps its place from game to game.
     private func details(for game: Game) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
@@ -87,8 +87,12 @@ struct InspectorView: View {
                 cell("Last Played", game.lastPlayedText)
             }
             GridRow {
-                cell("File", game.fileName)
+                fileCell(game)
                 cell("Format", game.format)
+            }
+            GridRow {
+                emulatorCell(game.system.emulator)
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
             }
         }
     }
@@ -103,6 +107,55 @@ struct InspectorView: View {
                 .foregroundStyle(value == nil ? .secondary : .primary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The file name with Show in Finder right after it, as Safari's downloads list does.
+    private func fileCell(_ game: Game) -> some View {
+        actionCell("File", game.fileName, symbol: "magnifyingglass.circle.fill", help: "Show in Finder") {
+            onReveal(game)
+        }
+    }
+
+    /// The emulator's name with a button that opens it alone, without a game.
+    private func emulatorCell(_ emulator: Emulator) -> some View {
+        actionCell(
+            "Emulator",
+            emulator.displayName,
+            symbol: "arrow.up.forward.circle.fill",
+            help: "Open \(emulator.displayName)"
+        ) {
+            onOpenEmulator(emulator)
+        }
+    }
+
+    /// A detail with a small secondary icon right after its value, which runs `action`.
+    private func actionCell(
+        _ label: String,
+        _ value: String,
+        symbol: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: action) {
+                    Image(systemName: symbol)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(help)
+                .accessibilityLabel(help)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -112,6 +112,8 @@ struct ContentView: View {
         .inspector(isPresented: Binding(get: { layout == .list }, set: { _ in })) {
             InspectorView(game: selectedGame) { game in
                 model.reveal(ids: [game.id])
+            } onOpenEmulator: { emulator in
+                model.openEmulator(emulator)
             }
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
             .toolbar {

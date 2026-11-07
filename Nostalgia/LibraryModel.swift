@@ -197,6 +197,22 @@ final class LibraryModel {
         UserDefaults.standard.set(display.stored, forKey: Self.displayKey)
     }
 
+    /// Opens the emulator by itself, with no game and no change to its settings, as a double click in the Finder would.
+    func openEmulator(_ emulator: Emulator) {
+        guard let appPath = settings.appPath(for: emulator), !appPath.isEmpty,
+              FileManager.default.fileExists(atPath: appPath)
+        else {
+            launchError = LaunchError.missingApp(emulator.displayName).errorDescription
+            return
+        }
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: appPath), configuration: .init()) { _, error in
+            guard let error else { return }
+            Task { @MainActor [weak self] in
+                self?.launchError = error.localizedDescription
+            }
+        }
+    }
+
     func reveal(ids: Set<Game.ID>) {
         let urls = games.filter { ids.contains($0.id) }.map(\.url)
         guard !urls.isEmpty else { return }
