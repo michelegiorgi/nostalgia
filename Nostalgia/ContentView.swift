@@ -452,7 +452,13 @@ private final class LaunchKeyView: NSView {
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var claimAttempts = 0
-    private var widthAttempts = 0
+    /// Until then, a missing inspector or Play is measured again. One retry is pending at a time.
+    private var widthRetryDeadline: CFTimeInterval = 0
+    private var widthRetryPending = false
+    /// Play moves while the toolbar lays out its items, so a changed width is measured again until it holds.
+    private var lastInspectorWidth: CGFloat?
+    private var widthCheckPending = false
+    private var widthChecks = 0
     private var trailingRoom: CGFloat?
     /// The inspector's width when shown, kept while it slides in or out.
     private var openInspectorWidth: CGFloat = 0
@@ -501,7 +507,8 @@ private final class LaunchKeyView: NSView {
             self.reportInspectorWidth()
             self.hideMainTitlebarBackground()
         })
-        widthAttempts = 0
+        widthRetryDeadline = CACurrentMediaTime() + 3
+        widthChecks = 0
         reportInspectorWidth()
         showRunningLight()
     }
@@ -620,7 +627,6 @@ private final class LaunchKeyView: NSView {
             retryInspectorWidth()
             return
         }
-        widthAttempts = 0
         // Once collapsed, the hidden inspector reports its full width again.
         let visible = inspector.isHidden ? 0 : inspector.frame.width
         let open = max(0, openInspectorWidth - trailingRoom)
@@ -635,12 +641,31 @@ private final class LaunchKeyView: NSView {
         DispatchQueue.main.async { [weak self] in
             self?.onInspectorWidth(width)
         }
+        checkInspectorWidth(width)
     }
 
     private func retryInspectorWidth() {
-        widthAttempts += 1
-        guard widthAttempts < 8 else { return }
+        guard !widthRetryPending, CACurrentMediaTime() < widthRetryDeadline else { return }
+        widthRetryPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.widthRetryPending = false
+            self?.reportInspectorWidth()
+        }
+    }
+
+    /// At launch the toolbar places Play again once the inset changes, and a split resize may not follow.
+    /// A width that differs from the last one is measured again after the toolbar settles, until two agree.
+    private func checkInspectorWidth(_ width: CGFloat) {
+        defer { lastInspectorWidth = width }
+        if let last = lastInspectorWidth, abs(last - width) <= 0.5 {
+            widthChecks = 0
+            return
+        }
+        guard CACurrentMediaTime() >= layoutSwitchEnd, !widthCheckPending, widthChecks < 10 else { return }
+        widthChecks += 1
+        widthCheckPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.widthCheckPending = false
             self?.reportInspectorWidth()
         }
     }
