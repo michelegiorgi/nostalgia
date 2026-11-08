@@ -20,7 +20,7 @@ The details are looked up for the whole library after each scan, not on selectio
 
 1. A TOSEC year in the file name, such as `(2000)`.
 2. For PlayStation, DuckStation's `gamedb.yaml` inside the installed app, by name and save name. For Arcade, the year and the manufacturer, as publisher, from FinalBurn Neo's DATs.
-3. OpenVGDB, for PlayStation, GameCube, and Wii.
+3. OpenVGDB, for PlayStation, Nintendo 64, GameCube, Wii, NES, SNES, and Master System.
 4. Wikidata, for whatever is still missing: every game with that platform, fetched with five SPARQL queries per system (titles and aliases, release dates, developers, publishers, genres), matched on English, Italian, and `mul` labels and aliases, and cached under Application Support/Nostalgia/Details for 30 days. A snapshot written before genres were fetched is replaced at once rather than after 30 days. All five queries must answer, each with one retry, or the old snapshot stays; the endpoint sometimes returns an empty body. Labels in `mul` alone were missed at first. A developer or publisher shows at most two names.
 
 The local sources and the cached snapshot fill the details first; the network fills the rest. A Wikidata date qualified with the system wins over an unqualified one, which wins over one for another platform, and only years in the system's lifetime count. A title like "Some Game III - The Subtitle" falls back to the part before " - " only when that game's year is in the system's lifetime, so a PlayStation 2 sequel does not take the first PlayStation game's details. Libretro's database was tried first and has a year for almost none of these systems.

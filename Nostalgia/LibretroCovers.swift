@@ -155,6 +155,9 @@ extension GameSystem {
         case .gamecube: "Nintendo_-_GameCube"
         case .wii: "Nintendo_-_Wii"
         case .arcade: "FBNeo_-_Arcade_Games"
+        case .nes: "Nintendo_-_Nintendo_Entertainment_System"
+        case .snes: "Nintendo_-_Super_Nintendo_Entertainment_System"
+        case .masterSystem: "Sega_-_Master_System_-_Mark_III"
         }
     }
 }

@@ -7,6 +7,7 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
     case dolphin
     case mupen64plus
     case fbneo
+    case mesen
 
     var id: String { rawValue }
 
@@ -18,21 +19,32 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
         case .dolphin: "Dolphin"
         case .mupen64plus: "Mupen64Plus"
         case .fbneo: "FinalBurn Neo"
+        case .mesen: "Mesen"
         }
     }
 
-    /// A command-line emulator is an executable Nostalgia runs itself, not an application `open` hands a game to.
+    /// A command-line emulator is an executable with no app bundle around it.
     var isCommandLine: Bool {
         switch self {
-        case .duckstation, .pcsx2, .flycast, .dolphin: false
+        case .duckstation, .pcsx2, .flycast, .dolphin, .mesen: false
         case .mupen64plus, .fbneo: true
+        }
+    }
+
+    /// Nostalgia starts the emulator as its own child process instead of handing the game to `open`.
+    /// Every command-line emulator runs this way, and so does Mesen, an application whose bundle executable
+    /// Nostalgia runs directly so that Stop and the exit status follow that process.
+    var runsAsChildProcess: Bool {
+        switch self {
+        case .duckstation, .pcsx2, .flycast, .dolphin: false
+        case .mupen64plus, .fbneo, .mesen: true
         }
     }
 
     /// Where the emulator is looked for when nothing was chosen in Settings.
     var defaultLocations: [String] {
         switch self {
-        case .duckstation, .pcsx2, .flycast, .dolphin:
+        case .duckstation, .pcsx2, .flycast, .dolphin, .mesen:
             let name = "\(displayName).app"
             let home = FileManager.default.homeDirectoryForCurrentUser
             return ["/Applications/\(name)", home.appending(path: "Applications/\(name)").path]
@@ -58,6 +70,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
     case gamecube
     case wii
     case arcade
+    case nes
+    case snes
+    case masterSystem
 
     var id: String { rawValue }
 
@@ -70,6 +85,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .gamecube: "GameCube"
         case .wii: "Wii"
         case .arcade: "Arcade"
+        case .nes: "NES"
+        case .snes: "SNES"
+        case .masterSystem: "Master System"
         }
     }
 
@@ -81,6 +99,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .nintendo64: .mupen64plus
         case .gamecube, .wii: .dolphin
         case .arcade: .fbneo
+        case .nes, .snes, .masterSystem: .mesen
         }
     }
 
@@ -98,6 +117,23 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
             ["rvz", "iso", "gcm", "gcz", "wia", "wbfs", "wad", "ciso"]
         case .arcade:
             ["zip", "7z"]
+        case .nes:
+            ["nes"]
+        case .snes:
+            ["sfc", "smc"]
+        case .masterSystem:
+            ["sms"]
+        }
+    }
+
+    /// The folder OpenEmu kept the system's games in, for an emulator that keeps no game folder of its own.
+    var openEmuFolder: String? {
+        switch self {
+        case .nintendo64: "Nintendo 64"
+        case .nes: "Nintendo (NES)"
+        case .snes: "Super Nintendo (SNES)"
+        case .masterSystem: "Sega Master System"
+        case .playstation, .playstation2, .dreamcast, .gamecube, .wii, .arcade: nil
         }
     }
 }
@@ -252,11 +288,15 @@ enum ConfigImport {
             add(.arcade, paths: fbneoRomPaths(text))
         }
 
-        // Mupen64Plus keeps no game folder. Its games start in the folder OpenEmu used for them.
-        let openEmuN64 = home.appending(path: "Library/Application Support/OpenEmu/Game Library/roms/Nintendo 64")
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: openEmuN64.path, isDirectory: &isDirectory), isDirectory.boolValue {
-            add(.nintendo64, paths: [openEmuN64.path])
+        // Mupen64Plus and Mesen keep no game folder. Their games start in the folders OpenEmu used for them.
+        let openEmuRoms = home.appending(path: "Library/Application Support/OpenEmu/Game Library/roms")
+        for system in GameSystem.allCases {
+            guard let name = system.openEmuFolder else { continue }
+            let folder = openEmuRoms.appending(path: name)
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                add(system, paths: [folder.path])
+            }
         }
 
         var appPaths: [String: String] = [:]

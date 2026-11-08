@@ -1,6 +1,6 @@
 # Command-line emulators
 
-OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second.
+OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second. Mesen, for NES, SNES, and Master System, is an application; Nostalgia still runs the executable in its bundle as a child process.
 
 ## Why OpenEmu went
 
@@ -26,13 +26,13 @@ Emulators ship auto-config files written for older SDL numbering. Mupen64Plus ma
 ## Adding the next one
 
 1. Install it from Homebrew when it is there, and find where it keeps its config on macOS.
-2. Run `Scripts/pads.c` outside the sandbox. It prints the name, the rest values, and the index behind each button. `pads 20` logs presses with the joystick number of each pad, and `pads -r` sends three rumble pulses. Rest values that are not centred hold a button down in the game, and the game then sees no new press.
+2. Run `Scripts/pads.c` outside the sandbox, or `swift Scripts/gamepads.swift 30 -b` for an emulator that reads the pads through Apple's GameController framework. It prints the name, the rest values, and the index behind each button. `pads 20` logs presses with the joystick number of each pad, and `pads -r` sends three rumble pulses. Rest values that are not centred hold a button down in the game, and the game then sees no new press.
 3. Write the manual mapping, start a game, and read the emulator's log for the manual config and rumble. Rumble only shows in games that support it. Nintendo 64 games from before the Rumble Pak never ask for it.
 4. Diff the config file before and after runs with each flag Nostalgia might pass. Mupen64Plus writes `--gfx`, `--windowed`, `--fullscreen`, and `--resolution` back into `mupen64plus.cfg` when it exits. A flag that persists is either passed on every launch or never passed.
-5. Send SIGTERM to a running game. It has to exit 0 and keep its saves, because that is Stop. Mupen64Plus ignores SIGINT.
+5. Send SIGTERM to a running game. It has to exit 0 and keep its saves, because that is Stop. Mupen64Plus ignores SIGINT. Mesen ignores both, and quits only as an application.
 6. Find how the emulator picks a monitor for full screen, then check where the window lands with `swift Scripts/windows.swift <pid>`. Do not use screenshots. A full-screen window matches the monitor's frame: at layer 25 for exclusive full screen (Mupen64Plus), at layer 0 for desktop full screen (FinalBurn Neo). `SDL_VIDEO_WINDOW_POS` is not an SDL feature; Mupen64Plus reads it, and FinalBurn Neo reads it only with the local patch. `SDL_VIDEO_FULLSCREEN_DISPLAY` does not work through sdl2-compat. An emulator that centres its window on the main display needs the same kind of patch.
 7. Launch it from a shell in the background, as Nostalgia does, and check the pads still answer. The child process does not become the active app, and the pads in Switch mode reach only the active app unless `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` is set, which `Launcher.commandLine` passes to every command-line emulator.
-8. In Nostalgia, add the `Emulator` case (`isCommandLine`, `defaultLocations`) and the `GameSystem` case (title, boot extensions, Wikidata ID, years, libretro thumbnail repository, OpenVGDB system ID). Add `Launcher.commandLine` arguments for the emulator, and a default folder at OpenEmu's `Game Library/roms/<System>` in `ConfigImport`. Then add the expected count and arguments to `Scripts/verify.swift`.
+8. In Nostalgia, add the `Emulator` case (`isCommandLine`, `runsAsChildProcess`, `defaultLocations`) and the `GameSystem` case (title, boot extensions, Wikidata ID, years, libretro thumbnail repository, OpenVGDB system ID). Add `Launcher.commandLine` arguments for the emulator, and the OpenEmu folder name as `GameSystem.openEmuFolder`. Then add the expected count and arguments to `Scripts/verify.swift`.
 
 Saved settings keep their folders, so a new system's folder shows up after Reread from the emulators, or after adding it in Settings. A missing emulator path is filled in at launch.
 
@@ -55,6 +55,16 @@ The local commit "Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set" p
 The ROM folder is `szAppRomPaths[0]` in `~/Library/Application Support/fbneo/config/fbneo.ini`, set to OpenEmu's `Game Library/roms/Arcade/`. FinalBurn Neo writes its defaults there the first time a game fails to load.
 
 FinalBurn Neo maps the pads itself through SDL's game controller layer: Select is coin, Start is start, B, A, Y, and X are buttons 1 to 4, and the left stick and the D-pad move. It resolves those buttons only for the pads that are on at that moment, and on the first launch of a game it saves the mapping in `config/games/<set>.ini` and keeps it from then on. A game first started with one pad gets player 2 on raw buttons 6 and 7 (Start and L3). The first launch of each game is made with both pads on; a game that got the wrong mapping is fixed by deleting its `.ini`.
+
+## NES, SNES, and Master System with Mesen
+
+Mesen 2 runs all three, and also accepts any `.nes` file whatever its name. FinalBurn Neo also runs NES, but only as sets from its DAT with No-Intro names, so it was not used for that. Mesen has no Homebrew formula. The macOS release from GitHub (2.1.1, Apple Silicon) goes in `/Applications`. Its settings are `~/Library/Application Support/Mesen2/settings.json`, written on the first run by a setup window that has to be clicked through once. It extracts `MesenCore.dylib` from its bundle there on every launch, so the core cannot be patched alone.
+
+Mesen reads the pads through the GameController framework, not SDL. The framework names the buttons by their label: B (bottom) is `buttonB` and A (right) is `buttonA`. Mesen's key code is `0x1000 + 0x100 × pad + element`, with A 0, B 1, X 2, Y 3, L 4, R 5, Start 6, Select 7, D-pad 8 to 11, ZL 12, ZR 13, and the left stick 16 to 19. Its Xbox preset leaves Select unmapped and swaps A and B, so ports 1 and 2 of each system have a manual mapping: the face and shoulder buttons by label, D-pad in Mapping1, and the left stick in Mapping2. On Master System, Mesen's B is button 1 and A is button 2, which puts button 1 on B and button 2 on A, in the order of the real pad. Home never reaches the framework, so it does nothing in Mesen. Rumble goes through CoreHaptics; none of these systems uses it.
+
+Mesen numbers the pads in the order the framework lists them when it starts, and with two pads on the framework lists the last one switched on first. Player 1 in Mesen is therefore the pad switched on last, the opposite of the SDL emulators. That order stays: swapping the ports before each launch was weighed and turned down. With one pad on, it is player 1.
+
+Mesen becomes the active app when Nostalgia starts it, so the pads reach it without a background setting; it does not set `shouldMonitorBackgroundEvents`. Full screen is macOS's own and fills the monitor that holds the restored window, which on the built-in display leaves out the notch area. The window size is the one Mesen saved.
 
 ## Nintendo 64 choices
 

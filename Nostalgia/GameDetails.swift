@@ -356,6 +356,9 @@ extension GameSystem {
         case .gamecube: "Q182172"
         case .wii: "Q8079"
         case .arcade: "Q192851"
+        case .nes: "Q172742"
+        case .snes: "Q183259"
+        case .masterSystem: "Q209868"
         }
     }
 
@@ -369,6 +372,9 @@ extension GameSystem {
         case .gamecube: 2001...2008
         case .wii: 2006...2017
         case .arcade: 1971...2030
+        case .nes: 1983...1995
+        case .snes: 1990...2000
+        case .masterSystem: 1985...1998
         }
     }
 }

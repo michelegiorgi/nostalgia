@@ -170,7 +170,7 @@ struct LaunchedEmulator: Equatable, Sendable {
     }
 }
 
-/// A command-line emulator Nostalgia started itself. Its output is drained as it arrives,
+/// An emulator Nostalgia started as its own child process. Its output is drained as it arrives,
 /// because a full pipe would stall the emulator, and the last few kilobytes are kept for an error.
 final class EmulatorProcess: @unchecked Sendable {
     let emulator: Emulator
@@ -213,9 +213,31 @@ final class EmulatorProcess: @unchecked Sendable {
         }
     }
 
-    /// SIGTERM. Mupen64Plus closes the game and writes its saves before it exits.
+    /// A command-line emulator gets SIGTERM: Mupen64Plus and FinalBurn Neo close the game and save before they exit.
+    /// Mesen ignores SIGTERM and SIGINT, so it is asked to quit as an application, as Command-Q would.
     func terminate() {
-        if process.isRunning { process.terminate() }
+        guard process.isRunning else { return }
+        if emulator.isCommandLine {
+            process.terminate()
+        } else {
+            quitApplication(attempts: 20)
+        }
+    }
+
+    /// A process that has just started is not listed as an application yet, so the request waits for it.
+    private func quitApplication(attempts: Int) {
+        guard process.isRunning else { return }
+        if let application = NSRunningApplication(processIdentifier: process.processIdentifier) {
+            application.terminate()
+            return
+        }
+        guard attempts > 0 else {
+            process.terminate()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            self.quitApplication(attempts: attempts - 1)
+        }
     }
 }
 
@@ -256,22 +278,27 @@ enum Launcher {
                 return ["--batch", "--exec=\(path)"]
             }
             return ["--exec=\(path)"]
-        case .mupen64plus, .fbneo:
+        case .mupen64plus, .fbneo, .mesen:
             return commandLine(for: game, monitor: nil).arguments
         }
     }
 
-    /// Every command-line emulator reads the pads through SDL. Nostalgia starts it as a child
-    /// process that does not become the active app, and on macOS the pads in Switch mode only
-    /// reach the active app unless SDL is told to take background events.
-    /// Full screen puts the window at the monitor's top-left corner with SDL_VIDEO_WINDOW_POS,
-    /// and the fullscreen window stays on that monitor.
+    /// The arguments and environment for an emulator Nostalgia runs as a child process.
+    /// Every command-line emulator reads the pads through SDL. It does not become the active app,
+    /// and on macOS the pads in Switch mode only reach the active app unless SDL is told to take
+    /// background events. Full screen puts the window at the monitor's top-left corner with
+    /// SDL_VIDEO_WINDOW_POS, and the fullscreen window stays on that monitor.
+    /// Mesen reads the pads through Apple's GameController framework and becomes the active app
+    /// by itself. Its window is placed in its own settings; see `DisplayConfig`.
     static func commandLine(for game: Game, monitor: MonitorFrame?) -> EmulatorCommand {
+        let path = bootPath(for: game)
+        if game.system.emulator == .mesen {
+            return EmulatorCommand(arguments: monitor == nil ? [path] : ["--fullscreen", path])
+        }
         var environment = ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1"]
         if let monitor {
             environment["SDL_VIDEO_WINDOW_POS"] = "\(monitor.screenX),\(monitor.screenY)"
         }
-        let path = bootPath(for: game)
         switch game.system.emulator {
         case .fbneo:
             // FinalBurn Neo takes the set name and finds the archive in its own ROM folders.
@@ -304,7 +331,8 @@ enum Launcher {
     }
 
     /// Starts the game. An application goes through `open`, which returns once it has handed the game off.
-    /// A command-line emulator runs as a child process, and `onExit` gets its status and last output when it ends.
+    /// A command-line emulator, or Mesen's bundle executable, runs as a child process, and `onExit` gets
+    /// its status and last output when it ends.
     static func launch(
         appPath: String?,
         game: Game,
@@ -317,13 +345,16 @@ enum Launcher {
             throw LaunchError.missingApp(emulator)
         }
         let resolved = monitor == nil && display.monitorNumber != nil ? LaunchDisplay.window : display
-        if emulator.isCommandLine {
-            guard FileManager.default.isExecutableFile(atPath: appPath) else {
+        DisplayConfig.apply(emulator: emulator, display: resolved, monitor: monitor)
+        if emulator.runsAsChildProcess {
+            let executable = emulator.isCommandLine
+                ? appPath
+                : Bundle(url: URL(fileURLWithPath: appPath))?.executableURL?.path
+            guard let executable, FileManager.default.isExecutableFile(atPath: executable) else {
                 throw LaunchError.missingApp(emulator)
             }
-            return try run(appPath, commandLine(for: game, monitor: resolved == .window ? nil : monitor), emulator: emulator, onExit: onExit)
+            return try run(executable, commandLine(for: game, monitor: resolved == .window ? nil : monitor), emulator: emulator, onExit: onExit)
         }
-        DisplayConfig.apply(emulator: emulator, display: resolved, monitor: monitor)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         process.arguments = openArguments(appPath: appPath, game: game, display: resolved)
@@ -457,10 +488,41 @@ enum DisplayConfig {
                 }
                 return text
             }
+        case .mesen:
+            // Full screen opens on the monitor that holds the restored window, so the window is moved
+            // there first. A window keeps the last place. SingleInstance would hand the game to a Mesen
+            // that is already open and end the process Nostalgia started.
+            rewriteJSON("Mesen2", "settings.json", supportRoot: supportRoot) { settings in
+                var preferences = settings["Preferences"] as? [String: Any] ?? [:]
+                preferences["SingleInstance"] = false
+                settings["Preferences"] = preferences
+                if let placed {
+                    var window = settings["MainWindow"] as? [String: Any] ?? [:]
+                    window["WindowLocation"] = ["X": placed.originX, "Y": placed.originY]
+                    settings["MainWindow"] = window
+                }
+            }
         case .mupen64plus, .fbneo:
             // Passed on the command line instead. See `Launcher.commandLine(for:monitor:)`.
             break
         }
+    }
+
+    /// Mesen writes its settings as JSON with a byte order mark. Keys keep their values; their order is not kept.
+    static func rewriteJSON(
+        _ parts: String...,
+        supportRoot: URL,
+        _ transform: (inout [String: Any]) -> Void
+    ) {
+        let url = parts.reduce(supportRoot) { $0.appendingPathComponent($1) }
+        guard var data = try? Data(contentsOf: url) else { return }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) { data.removeFirst(3) }
+        guard var settings = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        let original = settings as NSDictionary
+        transform(&settings)
+        guard !(settings as NSDictionary).isEqual(original),
+              let updated = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted]) else { return }
+        try? updated.write(to: url, options: .atomic)
     }
 
     static func setValues(in text: String, section: String, values: [String: String]) -> String {

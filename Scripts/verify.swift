@@ -30,6 +30,9 @@ let expected = [
     "gamecube": 3,
     "wii": 0,
     "arcade": 6,
+    "nes": 18,
+    "snes": 7,
+    "masterSystem": 9,
 ]
 for (key, value) in expected {
     let got = counts[key, default: 0]
@@ -40,8 +43,8 @@ for (key, value) in expected {
     }
 }
 print("total=\(games.count)")
-if games.count != 24 {
-    fputs("total: expected 24 (8+2+3+2+3+6), found \(games.count)\n", stderr)
+if games.count != 58 {
+    fputs("total: expected 58 (8+2+3+2+3+6+18+7+9), found \(games.count)\n", stderr)
     failed = true
 }
 
@@ -234,8 +237,24 @@ if LibretroCovers.fileName("First Name / Second-Name (Neo-Geo, ABC-083)") != "Fi
     failed = true
 }
 
+// Mesen opens the path itself; the window is placed in its settings, not through SDL.
+let nes = Game(path: "/Games/NES/Game (U) [!].nes", title: "Game", system: .nes)
+if Launcher.commandLine(for: nes, monitor: nil) != EmulatorCommand(arguments: ["/Games/NES/Game (U) [!].nes"])
+    || Launcher.commandLine(for: nes, monitor: dell) != EmulatorCommand(arguments: ["--fullscreen", "/Games/NES/Game (U) [!].nes"]) {
+    fputs("mesen command line: \(Launcher.commandLine(for: nes, monitor: dell))\n", stderr)
+    failed = true
+}
+if Set([GameSystem.nes, .snes, .masterSystem].map(\.emulator)) != [.mesen] {
+    fputs("NES, SNES, and Master System do not start in Mesen\n", stderr)
+    failed = true
+}
+
 if Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus, .fbneo] {
     fputs("command-line emulators\n", stderr)
+    failed = true
+}
+if Emulator.allCases.filter(\.runsAsChildProcess) != [.mupen64plus, .fbneo, .mesen] {
+    fputs("child-process emulators\n", stderr)
     failed = true
 }
 
@@ -418,6 +437,38 @@ do {
     failed = true
 }
 try? FileManager.default.removeItem(at: support)
+
+// Mesen's settings.json starts with a byte order mark. The rewrite moves the window and keeps the pad mapping.
+let mesenSupport = FileManager.default.temporaryDirectory.appendingPathComponent("nostalgia-mesen-\(UUID().uuidString)", isDirectory: true)
+do {
+    let folder = mesenSupport.appendingPathComponent("Mesen2")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("settings.json")
+    let json = #"{"Preferences":{"SingleInstance":true,"Theme":"Light"},"MainWindow":{"WindowSize":{"Width":512,"Height":473},"WindowLocation":{"X":48,"Y":48}},"Nes":{"Port1":{"Mapping1":{"A":4096}}}}"#
+    try (Data([0xEF, 0xBB, 0xBF]) + Data(json.utf8)).write(to: file)
+    func mesenSettings() -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(contentsOf: file))) as? [String: Any] ?? [:]
+    }
+    DisplayConfig.apply(emulator: .mesen, display: fullScreen, monitor: dell, supportRoot: mesenSupport)
+    let placed = mesenSettings()
+    let location = (placed["MainWindow"] as? [String: Any])?["WindowLocation"] as? [String: Int]
+    let preferences = placed["Preferences"] as? [String: Any]
+    let mapping = ((placed["Nes"] as? [String: Any])?["Port1"] as? [String: Any])?["Mapping1"] as? [String: Int]
+    if location != ["X": -2512, "Y": -98] || preferences?["SingleInstance"] as? Bool != false
+        || preferences?["Theme"] as? String != "Light" || mapping?["A"] != 4096 {
+        fputs("mesen display: \(placed)\n", stderr)
+        failed = true
+    }
+    DisplayConfig.apply(emulator: .mesen, display: .window, monitor: nil, supportRoot: mesenSupport)
+    if (mesenSettings()["MainWindow"] as? [String: Any])?["WindowLocation"] as? [String: Int] != ["X": -2512, "Y": -98] {
+        fputs("mesen window keeps origin\n", stderr)
+        failed = true
+    }
+} catch {
+    fputs("mesen settings: \(error)\n", stderr)
+    failed = true
+}
+try? FileManager.default.removeItem(at: mesenSupport)
 
 if failed {
     exit(1)
