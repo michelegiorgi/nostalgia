@@ -16,7 +16,8 @@ var failed = false
 for game in games {
     counts[game.system.rawValue, default: 0] += 1
     let ext = URL(fileURLWithPath: game.path).pathExtension.lowercased()
-    if ext == "bin" || ext == "raw" {
+    // A Mega Drive .bin is the cartridge itself, not a track of a disc.
+    if game.system != .megaDrive, ext == "bin" || ext == "raw" {
         fputs("indexed track: \(ext)\n", stderr)
         failed = true
     }
@@ -33,6 +34,8 @@ let expected = [
     "nes": 18,
     "snes": 7,
     "masterSystem": 9,
+    "megaDrive": 12,
+    "saturn": 7,
 ]
 for (key, value) in expected {
     let got = counts[key, default: 0]
@@ -43,8 +46,8 @@ for (key, value) in expected {
     }
 }
 print("total=\(games.count)")
-if games.count != 58 {
-    fputs("total: expected 58 (8+2+3+2+3+6+18+7+9), found \(games.count)\n", stderr)
+if games.count != 77 {
+    fputs("total: expected 77 (8+2+3+2+3+6+18+7+9+12+7), found \(games.count)\n", stderr)
     failed = true
 }
 
@@ -249,11 +252,33 @@ if Set([GameSystem.nes, .snes, .masterSystem].map(\.emulator)) != [.mesen] {
     failed = true
 }
 
-if Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus, .fbneo] {
+// BlastEm takes the path; -f flips its fullscreen setting, and the local build reads SDL_VIDEO_WINDOW_POS.
+let megaDrive = Game(path: "/Games/Mega Drive/Some Game.bin", title: "Some Game", system: .megaDrive)
+if Launcher.commandLine(for: megaDrive, monitor: nil) != EmulatorCommand(arguments: [megaDrive.path], environment: background)
+    || Launcher.commandLine(for: megaDrive, monitor: dell) != EmulatorCommand(
+        arguments: ["-f", megaDrive.path],
+        environment: background.merging(["SDL_VIDEO_WINDOW_POS": "-2560,-146"]) { $1 }
+    ) {
+    fputs("blastem command line: \(Launcher.commandLine(for: megaDrive, monitor: dell))\n", stderr)
+    failed = true
+}
+// Ymir always gets -u, and opens the cue itself. Its full screen monitor is in Ymir.toml.
+let saturn = Game(path: "/Games/Saturn/Some Game/Some Game.cue", title: "Some Game", system: .saturn)
+if Launcher.commandLine(for: saturn, monitor: nil) != EmulatorCommand(arguments: ["-u", saturn.path], environment: background)
+    || Launcher.commandLine(for: saturn, monitor: dell) != EmulatorCommand(arguments: ["-u", "-f", saturn.path], environment: background) {
+    fputs("ymir command line: \(Launcher.commandLine(for: saturn, monitor: dell))\n", stderr)
+    failed = true
+}
+if GameSystem.megaDrive.emulator != .blastem || GameSystem.saturn.emulator != .ymir {
+    fputs("Mega Drive and Saturn emulators\n", stderr)
+    failed = true
+}
+
+if Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus, .fbneo, .blastem] {
     fputs("command-line emulators\n", stderr)
     failed = true
 }
-if Emulator.allCases.filter(\.runsAsChildProcess) != [.mupen64plus, .fbneo, .mesen] {
+if Emulator.allCases.filter(\.runsAsChildProcess) != [.mupen64plus, .fbneo, .mesen, .blastem, .ymir] {
     fputs("child-process emulators\n", stderr)
     failed = true
 }
@@ -469,6 +494,55 @@ do {
     failed = true
 }
 try? FileManager.default.removeItem(at: mesenSupport)
+
+// Ymir.toml: full screen names the display by name and top-left corner; a window turns full screen off again.
+let ymirSupport = FileManager.default.temporaryDirectory.appendingPathComponent("nostalgia-ymir-\(UUID().uuidString)", isDirectory: true)
+do {
+    let folder = ymirSupport.appendingPathComponent("StrikerX3/Ymir")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("Ymir.toml")
+    try """
+    [Video]
+    FullScreen = false
+    GraphicsBackend = 'Metal'
+
+        [Video.Enhancements]
+        Deinterlace = false
+
+        [Video.FullScreenDisplay]
+        Name = ''
+        X = 0
+        Y = 0
+
+        [Video.FullScreenMode]
+        Borderless = true
+
+    """.write(to: file, atomically: true, encoding: .utf8)
+    var named = dell
+    named.name = "DELL UP2715K"
+    DisplayConfig.apply(emulator: .ymir, display: fullScreen, monitor: named, supportRoot: ymirSupport)
+    var parsed = INIFile.parse(try String(contentsOf: file, encoding: .utf8))
+    if parsed.values(section: "Video", key: "FullScreen") != ["true"]
+        || parsed.values(section: "Video.FullScreenDisplay", key: "Name") != ["DELL UP2715K"]
+        || parsed.values(section: "Video.FullScreenDisplay", key: "X") != ["-2560"]
+        || parsed.values(section: "Video.FullScreenDisplay", key: "Y") != ["-146"]
+        || parsed.values(section: "Video.FullScreenMode", key: "Borderless") != ["true"]
+        || parsed.values(section: "Video", key: "GraphicsBackend") != ["'Metal'"] {
+        fputs("ymir display: \(parsed.sections)\n", stderr)
+        failed = true
+    }
+    DisplayConfig.apply(emulator: .ymir, display: .window, monitor: nil, supportRoot: ymirSupport)
+    parsed = INIFile.parse(try String(contentsOf: file, encoding: .utf8))
+    if parsed.values(section: "Video", key: "FullScreen") != ["false"]
+        || parsed.values(section: "Video.FullScreenDisplay", key: "Name") != ["DELL UP2715K"] {
+        fputs("ymir window: \(parsed.sections)\n", stderr)
+        failed = true
+    }
+} catch {
+    fputs("ymir settings: \(error)\n", stderr)
+    failed = true
+}
+try? FileManager.default.removeItem(at: ymirSupport)
 
 if failed {
     exit(1)

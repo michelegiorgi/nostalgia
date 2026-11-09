@@ -22,7 +22,7 @@ enum GameCatalog {
         return facts
     }
 
-    /// The year, developer, publisher, and genre from OpenVGDB, for PlayStation, Nintendo 64, GameCube, Wii, NES, SNES, and Master System.
+    /// The year, developer, publisher, and genre from OpenVGDB, for PlayStation, Nintendo 64, GameCube, Wii, NES, SNES, Master System, Mega Drive, and Saturn.
     static func releaseDetails(_ game: Game) -> GameDetails? {
         guard let record = openVGDB(fileName: game.fileName, stem: game.title, system: game.system) else { return nil }
         return GameDetails(
@@ -188,6 +188,8 @@ enum GameCatalog {
         case .nes: 25
         case .snes: 26
         case .masterSystem: 31
+        case .megaDrive: 33
+        case .saturn: 34
         case .playstation2, .dreamcast, .arcade: nil
         }
     }

@@ -8,6 +8,8 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
     case mupen64plus
     case fbneo
     case mesen
+    case blastem
+    case ymir
 
     var id: String { rawValue }
 
@@ -20,31 +22,33 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
         case .mupen64plus: "Mupen64Plus"
         case .fbneo: "FinalBurn Neo"
         case .mesen: "Mesen"
+        case .blastem: "BlastEm"
+        case .ymir: "Ymir"
         }
     }
 
     /// A command-line emulator is an executable with no app bundle around it.
     var isCommandLine: Bool {
         switch self {
-        case .duckstation, .pcsx2, .flycast, .dolphin, .mesen: false
-        case .mupen64plus, .fbneo: true
+        case .duckstation, .pcsx2, .flycast, .dolphin, .mesen, .ymir: false
+        case .mupen64plus, .fbneo, .blastem: true
         }
     }
 
     /// Nostalgia starts the emulator as its own child process instead of handing the game to `open`.
-    /// Every command-line emulator runs this way, and so does Mesen, an application whose bundle executable
+    /// Every command-line emulator runs this way, and so do Mesen and Ymir, applications whose bundle executable
     /// Nostalgia runs directly so that Stop and the exit status follow that process.
     var runsAsChildProcess: Bool {
         switch self {
         case .duckstation, .pcsx2, .flycast, .dolphin: false
-        case .mupen64plus, .fbneo, .mesen: true
+        case .mupen64plus, .fbneo, .mesen, .blastem, .ymir: true
         }
     }
 
     /// Where the emulator is looked for when nothing was chosen in Settings.
     var defaultLocations: [String] {
         switch self {
-        case .duckstation, .pcsx2, .flycast, .dolphin, .mesen:
+        case .duckstation, .pcsx2, .flycast, .dolphin, .mesen, .ymir:
             let name = "\(displayName).app"
             let home = FileManager.default.homeDirectoryForCurrentUser
             return ["/Applications/\(name)", home.appending(path: "Applications/\(name)").path]
@@ -54,6 +58,10 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
             // Built from source; see docs/adr/0010-command-line-emulators.md.
             let home = FileManager.default.homeDirectoryForCurrentUser
             return [home.appending(path: ".local/bin/fbneo").path, "/opt/homebrew/bin/fbneo", "/usr/local/bin/fbneo"]
+        case .blastem:
+            // The local build picks the monitor for full screen; Homebrew's opens on the main display.
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            return [home.appending(path: ".local/bin/blastem").path, "/opt/homebrew/bin/blastem", "/usr/local/bin/blastem"]
         }
     }
 
@@ -73,6 +81,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
     case nes
     case snes
     case masterSystem
+    case megaDrive
+    case saturn
 
     var id: String { rawValue }
 
@@ -88,6 +98,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .nes: "NES"
         case .snes: "SNES"
         case .masterSystem: "Master System"
+        case .megaDrive: "Mega Drive"
+        case .saturn: "Saturn"
         }
     }
 
@@ -100,6 +112,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .gamecube, .wii: .dolphin
         case .arcade: .fbneo
         case .nes, .snes, .masterSystem: .mesen
+        case .megaDrive: .blastem
+        case .saturn: .ymir
         }
     }
 
@@ -123,6 +137,11 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
             ["sfc", "smc"]
         case .masterSystem:
             ["sms"]
+        case .megaDrive:
+            ["md", "bin", "gen", "smd"]
+        case .saturn:
+            // The cue names the data track and the audio tracks beside it, so those are not listed on their own.
+            ["cue", "chd", "ccd", "mds"]
         }
     }
 
@@ -133,6 +152,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .nes: "Nintendo (NES)"
         case .snes: "Super Nintendo (SNES)"
         case .masterSystem: "Sega Master System"
+        case .megaDrive: "Sega Mega Drive"
+        case .saturn: "Sega Saturn"
         case .playstation, .playstation2, .dreamcast, .gamecube, .wii, .arcade: nil
         }
     }
@@ -308,7 +329,7 @@ enum ConfigImport {
             add(.arcade, paths: fbneoRomPaths(text))
         }
 
-        // Mupen64Plus and Mesen keep no game folder. Their games start in the folders OpenEmu used for them.
+        // Mupen64Plus, Mesen, BlastEm, and Ymir keep no game folder. Their games start in the folders OpenEmu used for them.
         let openEmuRoms = home.appending(path: "Library/Application Support/OpenEmu/Game Library/roms")
         for system in GameSystem.allCases {
             guard let name = system.openEmuFolder else { continue }

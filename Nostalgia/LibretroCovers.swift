@@ -158,6 +158,8 @@ extension GameSystem {
         case .nes: "Nintendo_-_Nintendo_Entertainment_System"
         case .snes: "Nintendo_-_Super_Nintendo_Entertainment_System"
         case .masterSystem: "Sega_-_Master_System_-_Mark_III"
+        case .megaDrive: "Sega_-_Mega_Drive_-_Genesis"
+        case .saturn: "Sega_-_Saturn"
         }
     }
 }

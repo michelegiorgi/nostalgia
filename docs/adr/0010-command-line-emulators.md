@@ -1,6 +1,6 @@
 # Command-line emulators
 
-OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second. Mesen, for NES, SNES, and Master System, is an application; Nostalgia still runs the executable in its bundle as a child process.
+OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second, and BlastEm for Mega Drive is another. Mesen, for NES, SNES, and Master System, and Ymir, for Saturn, are applications; Nostalgia still runs the executable in each bundle as a child process.
 
 ## Why OpenEmu went
 
@@ -69,3 +69,31 @@ Mesen becomes the active app when Nostalgia starts it, so the pads reach it with
 ## Nintendo 64 choices
 
 Mupen64Plus 2.6.0 from Homebrew, with the Rice video plugin. Glide64mk2 was tried and not kept. Both controllers always have a Mem Pak, so saves on the controller pak work and rumble is off. The pad mapping puts N64 A on B, N64 B on Y, the C buttons on the right stick, and Z on ZL; Home on pad 1 quits. The config is in `~/Library/Application Support/Mupen64Plus/mupen64plus.cfg`.
+
+## Mega Drive with BlastEm
+
+BlastEm 1.0.0 reads the pads through SDL, like Mupen64Plus and FinalBurn Neo. Genesis Plus GX was weighed and has no standalone macOS build; ares runs the Mega Drive too, but as a larger multi-system application. Homebrew's BlastEm always opens its window on the menu bar display, so a local build reads `SDL_VIDEO_WINDOW_POS`:
+
+```
+mkdir -p ~/.local/src/blastem
+curl -L https://www.retrodev.com/repos/blastem/archive/v1.0.0.tar.gz | tar -xz -C ~/.local/src/blastem --strip-components 1
+cd ~/.local/src/blastem    # git init, commit, then the local patch commit on top
+PKG_CONFIG_PATH=/opt/homebrew/opt/sdl2-compat/lib/pkgconfig:/opt/homebrew/opt/glew/lib/pkgconfig make blastem -j$(sysctl -n hw.ncpu)
+cp /opt/homebrew/Cellar/blastem/1.0.0/libexec/{menu.bin,tmss.md} .
+```
+
+The local commit "Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set" patches `window_setup` in `render_sdl.c`. `menu.bin` and `tmss.md` need the vasm assembler to build, so they come from `brew install blastem`, which also brings `glew` and `sdl2-compat`. Leave out `HOST_ZLIB=1`: macOS has no `zlib.pc`, and the bundled zlib builds. BlastEm reads `default.cfg`, `rom.db`, the shaders, and `menu.bin` from the folder its executable runs from, so `~/.local/bin/blastem` is a two-line script that `exec`s the build, not a symbolic link; through a link it misses the shaders and the ROM database. The archive's checksum changed upstream after Homebrew recorded it; `.hg_archival.txt` names the `v1.0.0` tag's node, `2b2a182f4522`.
+
+The config is `~/.config/blastem/blastem.cfg`, a copy of `default.cfg` with the `default` pad block remapped. BlastEm picks a pad's block by joystick index, then GUID, then controller type, then `default`, and these pads match none before `default`. Its bundled `gamecontrollerdb.txt` has Switch Pro entries with the old SDL numbering, but their GUIDs differ from what SDL3 reports for these pads, so SDL's own mapping stays and the buttons go by name. The layout is the one Nintendo Switch Online uses for the Mega Drive: Y, B, A are A, B, C; L, X, R are X, Y, Z; − is Mode, + is Start, and Home quits. The left stick moves like the D-pad. The default bindings for speed on ZL and ZR and a save state on L3 are gone. Player 1 is the pad switched on first. Saves are in `~/.local/share/blastem/<rom>`.
+
+BlastEm exits 0 on SIGTERM and does not write `-f` back; `-f` flips the `fullscreen` setting in the config, which is off, so it means full screen. Full screen is desktop full screen, at layer 0. BlastEm recognises an interleaved `.smd` only when byte 1 of its header is `03`; some games had other headers and opened black, titled UNKNOWN. They were converted once to `.md` in OpenEmu's folder, with the originals kept beside them as `.smd.bak`.
+
+## Saturn with Ymir
+
+Ymir 0.4.1 is the macOS release from GitHub, in `/Applications/Ymir.app`. It reads OpenEmu's discs as they are: a `.cue` with an `.iso` or `.bin` data track and MP3 audio tracks. MP3 tracks came in 0.4; Mednafen, the other accurate choice, reads none, and Yabause and Kronos are less accurate. Saturn lists `.cue`, `.chd`, `.ccd`, and `.mds`, so the tracks a cue names are not games of their own.
+
+Ymir always gets `-u`. Without it the first start asks where to keep the profile; with it the profile is `~/Library/Application Support/StrikerX3/Ymir`. The BIOS files `mpr-17933.bin` and `sega_101.bin` are copied there into `roms/ipl` from OpenEmu's BIOS folder, and Ymir picks the one that matches the disc's region.
+
+Ymir reads the pads through SDL3, built into its executable, and takes `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` like the command-line emulators. Its own default mapping is already the layout above: Y, B, A are A, B, C; L, X, R are X, Y, Z; ZL and ZR are the Saturn's L and R. Port 2 is set to a Control Pad. Ymir drops a Home binding for its Exit hotkey when it saves `Ymir.toml`, so Home does nothing there.
+
+Ymir ignores SIGTERM and SIGINT and quits as an application, as Mesen does. `-f` turns `Video.FullScreen` on and is saved, so every launch writes `FullScreen` into `Ymir.toml`. Full screen goes to the display named in `Video.FullScreenDisplay`: its `Name`, which is the monitor's name, and its top-left corner as `X` and `Y`, in the same coordinates as `SDL_VIDEO_WINDOW_POS`.

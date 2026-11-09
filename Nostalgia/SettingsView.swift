@@ -242,15 +242,13 @@ private struct EmulatorSettings: View {
         return "When off, the \(systems) games are hidden and leave the system filter. The library keeps them with your edits."
     }
 
-    /// Where Reread Folders reads from. Mupen64Plus and Mesen keep no game folder, so theirs are OpenEmu's.
+    /// Where Reread Folders reads from. An emulator that keeps no game folder gets OpenEmu's.
     private var rereadText: String {
         let systems = ListFormatter.localizedString(byJoining: emulator.systems.map(\.title))
-        switch emulator {
-        case .mupen64plus, .mesen:
+        if emulator.systems.allSatisfy({ $0.openEmuFolder != nil }) {
             return "Replaces these folders with OpenEmu's \(systems) folders, since \(emulator.displayName) keeps none, then syncs the library."
-        default:
-            return "Replaces these folders with the ones in \(emulator.displayName)'s settings, then syncs the library."
         }
+        return "Replaces these folders with the ones in \(emulator.displayName)'s settings, then syncs the library."
     }
 
     private var allowedTypes: [UTType] {

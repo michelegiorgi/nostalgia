@@ -5,11 +5,11 @@ Nostalgia is the single window that lists games from the emulators already insta
 ## Language
 
 **Emulator**:
-DuckStation, PCSX2, Flycast, Dolphin, Mupen64Plus, FinalBurn Neo, or Mesen, the program that actually runs a game. Mupen64Plus and FinalBurn Neo are command-line emulators: executables with no app bundle, which Nostalgia runs itself. Mesen is an application, but Nostalgia runs the executable inside its bundle itself too.
+DuckStation, PCSX2, Flycast, Dolphin, Mupen64Plus, FinalBurn Neo, Mesen, BlastEm, or Ymir, the program that actually runs a game. Mupen64Plus, FinalBurn Neo, and BlastEm are command-line emulators: executables with no app bundle, which Nostalgia runs itself. Mesen and Ymir are applications, but Nostalgia runs the executable inside each bundle itself too.
 _Avoid_: core, backend
 
 **System**:
-One console family Nostalgia can filter on: PlayStation, PlayStation 2, Dreamcast, Nintendo 64, GameCube, Wii, Arcade, NES, SNES, or Master System. Arcade is every set FinalBurn Neo runs, Neo Geo included.
+One console family Nostalgia can filter on: PlayStation, PlayStation 2, Dreamcast, Nintendo 64, GameCube, Wii, Arcade, NES, SNES, Master System, Mega Drive, or Saturn. Arcade is every set FinalBurn Neo runs, Neo Geo included.
 _Avoid_: platform, console
 
 **Game**:

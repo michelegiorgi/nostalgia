@@ -213,8 +213,8 @@ final class EmulatorProcess: @unchecked Sendable {
         }
     }
 
-    /// A command-line emulator gets SIGTERM: Mupen64Plus and FinalBurn Neo close the game and save before they exit.
-    /// Mesen ignores SIGTERM and SIGINT, so it is asked to quit as an application, as Command-Q would.
+    /// A command-line emulator gets SIGTERM: Mupen64Plus, FinalBurn Neo, and BlastEm close the game and save before they exit.
+    /// Mesen and Ymir ignore SIGTERM and SIGINT, so they are asked to quit as an application, as Command-Q would.
     func terminate() {
         guard process.isRunning else { return }
         if emulator.isCommandLine {
@@ -278,7 +278,7 @@ enum Launcher {
                 return ["--batch", "--exec=\(path)"]
             }
             return ["--exec=\(path)"]
-        case .mupen64plus, .fbneo, .mesen:
+        case .mupen64plus, .fbneo, .mesen, .blastem, .ymir:
             return commandLine(for: game, monitor: nil).arguments
         }
     }
@@ -290,12 +290,20 @@ enum Launcher {
     /// SDL_VIDEO_WINDOW_POS, and the fullscreen window stays on that monitor.
     /// Mesen reads the pads through Apple's GameController framework and becomes the active app
     /// by itself. Its window is placed in its own settings; see `DisplayConfig`.
+    /// Ymir reads the pads through SDL but keeps its full screen monitor in its own settings too.
     static func commandLine(for game: Game, monitor: MonitorFrame?) -> EmulatorCommand {
         let path = bootPath(for: game)
-        if game.system.emulator == .mesen {
+        let background = ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1"]
+        switch game.system.emulator {
+        case .mesen:
             return EmulatorCommand(arguments: monitor == nil ? [path] : ["--fullscreen", path])
+        case .ymir:
+            // -u keeps the profile in Application Support. Without it, the first start asks where the profile goes.
+            return EmulatorCommand(arguments: monitor == nil ? ["-u", path] : ["-u", "-f", path], environment: background)
+        default:
+            break
         }
-        var environment = ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1"]
+        var environment = background
         if let monitor {
             environment["SDL_VIDEO_WINDOW_POS"] = "\(monitor.screenX),\(monitor.screenY)"
         }
@@ -308,6 +316,9 @@ enum Launcher {
                 arguments: monitor == nil ? ["-joy", set] : ["-joy", "-fullscreen", set],
                 environment: environment
             )
+        case .blastem:
+            // -f flips the fullscreen setting in blastem.cfg, which is off.
+            return EmulatorCommand(arguments: monitor == nil ? [path] : ["-f", path], environment: environment)
         default:
             // Mupen64Plus saves --windowed, --fullscreen, and --resolution into its own config,
             // so every launch passes all three. A window is always 640 by 480, and full screen
@@ -331,7 +342,7 @@ enum Launcher {
     }
 
     /// Starts the game. An application goes through `open`, which returns once it has handed the game off.
-    /// A command-line emulator, or Mesen's bundle executable, runs as a child process, and `onExit` gets
+    /// A command-line emulator, or the bundle executable of Mesen or Ymir, runs as a child process, and `onExit` gets
     /// its status and last output when it ends.
     static func launch(
         appPath: String?,
@@ -502,7 +513,21 @@ enum DisplayConfig {
                     settings["MainWindow"] = window
                 }
             }
-        case .mupen64plus, .fbneo:
+        case .ymir:
+            // -f turns full screen on and is then saved, so a window launch turns it off again.
+            // Ymir finds the full screen display by its name and its top-left corner.
+            rewrite("StrikerX3", "Ymir", "Ymir.toml", supportRoot: supportRoot) { text in
+                var text = setValues(in: text, section: "Video", values: ["FullScreen": fullScreen ? "true" : "false"])
+                if let placed {
+                    text = setValues(in: text, section: "Video.FullScreenDisplay", values: [
+                        "Name": tomlString(placed.name),
+                        "X": String(placed.screenX),
+                        "Y": String(placed.screenY),
+                    ])
+                }
+                return text
+            }
+        case .mupen64plus, .fbneo, .blastem:
             // Passed on the command line instead. See `Launcher.commandLine(for:monitor:)`.
             break
         }
@@ -523,6 +548,13 @@ enum DisplayConfig {
         guard !(settings as NSDictionary).isEqual(original),
               let updated = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted]) else { return }
         try? updated.write(to: url, options: .atomic)
+    }
+
+    static func tomlString(_ value: String) -> String {
+        let escaped = value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
     }
 
     static func setValues(in text: String, section: String, values: [String: String]) -> String {

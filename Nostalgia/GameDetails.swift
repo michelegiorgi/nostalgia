@@ -359,6 +359,8 @@ extension GameSystem {
         case .nes: "Q172742"
         case .snes: "Q183259"
         case .masterSystem: "Q209868"
+        case .megaDrive: "Q10676"
+        case .saturn: "Q200912"
         }
     }
 
@@ -375,6 +377,8 @@ extension GameSystem {
         case .nes: 1983...1995
         case .snes: 1990...2000
         case .masterSystem: 1985...1998
+        case .megaDrive: 1988...1999
+        case .saturn: 1994...2000
         }
     }
 }
