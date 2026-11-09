@@ -34,7 +34,7 @@ Emulators ship auto-config files written for older SDL numbering. Mupen64Plus ma
 7. Launch it from a shell in the background, as Nostalgia does, and check the pads still answer. The child process does not become the active app, and the pads in Switch mode reach only the active app unless `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` is set, which `Launcher.commandLine` passes to every command-line emulator.
 8. In Nostalgia, add the `Emulator` case (`isCommandLine`, `runsAsChildProcess`, `defaultLocations`) and the `GameSystem` case (title, boot extensions, Wikidata ID, years, libretro thumbnail repository, OpenVGDB system ID). Add `Launcher.commandLine` arguments for the emulator, and the OpenEmu folder name as `GameSystem.openEmuFolder`. Then add the expected count and arguments to `Scripts/verify.swift`.
 
-Saved settings keep their folders, so a new system's folder shows up after Reread from the emulators, or after adding it in Settings. A missing emulator path is filled in at launch.
+Saved settings keep their folders, so a new system's folder shows up after that emulator's Reread Folders, or after adding it in Settings. A missing emulator path is filled in at launch.
 
 ## Arcade with FinalBurn Neo
 

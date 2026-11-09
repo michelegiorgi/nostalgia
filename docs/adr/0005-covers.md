@@ -1,6 +1,6 @@
 # Covers
 
-A cover is loaded when a game is selected, or when its cell is on screen in the grid, not for the whole library. The first source that has one wins.
+A cover is looked up when a game enters the library, by a sync or a rebuild, and the path of its image is kept in the library; see [0011](0011-library-store.md). The inspector and the grid read that file. The first source that has one wins.
 
 OpenEmu's `Library.storedata` matches the game's filename to the ROM location and uses the local artwork file when that row has one. Arcade skips it: OpenEmu's art for an arcade set is the title screen from `clobber/arcade-titles`, and the cover is the flyer in Libretro's `FBNeo_-_Arcade_Games`. OpenVGDB is next, for PlayStation, GameCube, and Wii only: an exact filename, then the same title with the parenthetical groups removed, preferring the region named in the filename and otherwise Europe, Italy, then USA. PlayStation 2 and Dreamcast are not in that database.
 
@@ -16,12 +16,12 @@ The inspector shows its details in two columns of equal width, in pairs: System 
 
 Last Played is the date Nostalgia last started the game, saved by file path in the app's defaults and written once the emulator has been opened. It reads as a relative date, such as yesterday or 2 hours ago, and Never before the first launch.
 
-The details are looked up for the whole library after each scan, not on selection, so the year column can sort. Each field comes from the first source that has it:
+The details are looked up when a game enters the library, by a sync or a rebuild, not on selection, so the year column can sort; they are kept in the library and can be edited, see [0011](0011-library-store.md). Each field comes from the first source that has it:
 
 1. A TOSEC year in the file name, such as `(2000)`.
 2. For PlayStation, DuckStation's `gamedb.yaml` inside the installed app, by name and save name. For Arcade, the year and the manufacturer, as publisher, from FinalBurn Neo's DATs.
 3. OpenVGDB, for PlayStation, Nintendo 64, GameCube, Wii, NES, SNES, and Master System.
-4. Wikidata, for whatever is still missing: every game with that platform, fetched with five SPARQL queries per system (titles and aliases, release dates, developers, publishers, genres), matched on English, Italian, and `mul` labels and aliases, and cached under Application Support/Nostalgia/Details for 30 days. A snapshot written before genres were fetched is replaced at once rather than after 30 days. All five queries must answer, each with one retry, or the old snapshot stays; the endpoint sometimes returns an empty body. Labels in `mul` alone were missed at first. A developer or publisher shows at most two names.
+4. Wikidata, for whatever is still missing: every game with that platform, fetched with five SPARQL queries per system (titles and aliases, release dates, developers, publishers, genres), matched on English, Italian, and `mul` labels and aliases, and cached under Application Support/Nostalgia/Details for 30 days, checked only by a sync, a rebuild, or Look Up Again. A snapshot written before genres were fetched is replaced at once rather than after 30 days. All five queries must answer, each with one retry, or the old snapshot stays; the endpoint sometimes returns an empty body. Labels in `mul` alone were missed at first. A developer or publisher shows at most two names.
 
 The local sources and the cached snapshot fill the details first; the network fills the rest. A Wikidata date qualified with the system wins over an unqualified one, which wins over one for another platform, and only years in the system's lifetime count. A title like "Some Game III - The Subtitle" falls back to the part before " - " only when that game's year is in the system's lifetime, so a PlayStation 2 sequel does not take the first PlayStation game's details. Libretro's database was tried first and has a year for almost none of these systems.
 

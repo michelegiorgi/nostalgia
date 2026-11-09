@@ -110,7 +110,7 @@ struct ContentView: View {
             listClaim += 1
         }
         .inspector(isPresented: Binding(get: { layout == .list }, set: { _ in })) {
-            InspectorView(game: selectedGame) { game in
+            InspectorView(game: selectedGame, model: model) { game in
                 model.reveal(ids: [game.id])
             } onOpenEmulator: { emulator in
                 model.openEmulator(emulator)
@@ -209,7 +209,7 @@ struct ContentView: View {
                 Menu {
                     Picker("System", selection: $model.systemFilter) {
                         Text("All systems").tag(GameSystem?.none)
-                        ForEach(GameSystem.allCases) { system in
+                        ForEach(model.enabledSystems) { system in
                             Text(system.title).tag(Optional(system))
                         }
                     }
@@ -274,10 +274,10 @@ struct ContentView: View {
 
             if displayed.isEmpty && !model.isScanning {
                 ContentUnavailableView(
-                    model.games.isEmpty ? "No games" : "No results",
+                    model.visibleGames.isEmpty ? "No games" : "No results",
                     systemImage: "opticaldisc",
                     description: Text(
-                        model.games.isEmpty
+                        model.visibleGames.isEmpty
                             ? "Folders are read from the emulators already installed. You can change them in Settings."
                             : "Try another name or another system."
                     )

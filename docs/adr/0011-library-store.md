@@ -1,0 +1,26 @@
+# Library store
+
+Nostalgia keeps its library in `Application Support/Nostalgia/Library.json`: one entry per game with the boot file's path, the system, the title, the full arcade name, the year, developer, publisher, genre, the path of the cover image, and Last Played. Opening the app reads only this file. No folder is scanned and no source is matched, so the list, its columns, and the covers are there at once. Matching every game against DuckStation, OpenVGDB, and Wikidata after each scan took seconds on every launch, while the covers, read from a cache, showed immediately.
+
+A JSON file was chosen over SQLite: a library of a few thousand games reads in milliseconds, and nothing queries it but the app itself. A file in another format version is not read, and the app rebuilds the library as on a first launch.
+
+## Sync and Rebuild
+
+Settings has two buttons under General, each with a line of text under it saying what it does; see [0012](0012-settings.md).
+
+- **Sync Library** scans the folders, adds the games that are not in the library yet, and looks up the details and cover of those games only. It removes the games whose file is gone, deleted, renamed, or moved out of the folders. Every other game is left as it is, edits included. The game is its path, so a renamed file is a new game. The Library menu's Sync Library, ⌘R, runs it too, and so do adding or removing a folder and an emulator's Reread Folders.
+- **Rebuild Library…** asks first, then scans the folders and looks up every game from the start. The user's edits are lost; that is what Rebuild is for. Covers the user chose are deleted with them. Last Played stays.
+
+The first launch, with no library file, runs a rebuild. Last Played, which used to live in the app's defaults, is read from there when a game enters the library.
+
+While either runs, the status bar says Scanning…, then Looking up details…, then Finding covers… with a count. The details come from the local sources and the cached snapshot first, then from the network, as in [0005](0005-covers.md). The covers are found four at a time, since each Libretro image is its own request, and the file of each one is written to the library. Sync and Rebuild are disabled while one is running.
+
+The Wikidata snapshots no longer refresh on their own every 30 days at launch. They are checked only when a sync, a rebuild, or Look Up Again needs them.
+
+## Editing
+
+The title, Year, Developer, Publisher, Genre, and the cover can be edited in the inspector; see [0004](0004-inspector-and-accent.md). An edit is saved to the library at once. Editing the title changes only the name Nostalgia shows: the file is not renamed, since FinalBurn Neo loads an arcade set by its file name. An empty title is ignored, an empty detail becomes unknown, and a year that is not a number leaves the year as it was.
+
+Look Up Again, after a value on hover, looks up that one field of that one game the way a rebuild would. The title goes back to the one the scan gives. The details and the cover are matched on the current title, so correcting a title can find a better match. A source with nothing for that field leaves it unknown.
+
+A cover the user chooses is copied into `Covers/Custom`, so it stays when the original moves, and is deleted when it is replaced or the library is rebuilt.

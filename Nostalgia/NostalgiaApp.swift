@@ -15,8 +15,9 @@ struct NostalgiaApp: App {
             CommandMenu("Library") {
                 Button("Search") { library.focusSearch() }
                     .keyboardShortcut("f", modifiers: .command)
-                Button("Rescan") { library.reload() }
+                Button("Sync Library") { library.sync() }
                     .keyboardShortcut("r", modifiers: .command)
+                    .disabled(library.isUpdating)
                 Divider()
                 if library.isRunning {
                     Button("Stop") { library.stop() }

@@ -28,19 +28,9 @@ enum Scanner {
                 let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isHiddenKey])
                 if values?.isHidden == true || values?.isRegularFile == false { continue }
                 let path = url.standardizedFileURL.path
-                let stem = url.deletingPathExtension().lastPathComponent
-                var title = stem
-                var fullTitle: String?
-                if folder.system == .arcade, let set = arcadeSets[stem] {
-                    if set.isBIOS { continue }
-                    if let name = set.title {
-                        title = ArcadeList.displayTitle(name)
-                        fullTitle = name
-                    }
-                }
-                guard seen.insert(path).inserted else { continue }
-                var game = Game(path: path, title: title, system: folder.system)
-                game.fullTitle = fullTitle
+                guard let game = game(at: url, system: folder.system, arcade: arcadeSets),
+                      seen.insert(path).inserted
+                else { continue }
                 games.append(game)
             }
         }
@@ -52,5 +42,22 @@ enum Scanner {
             }
             return byTitle == .orderedAscending
         }
+    }
+
+    /// The game a boot file is, titled as a scan titles it, or nil for a BIOS set.
+    static func game(at url: URL, system: GameSystem, arcade: [String: ArcadeSet]? = nil) -> Game? {
+        let stem = url.deletingPathExtension().lastPathComponent
+        var title = stem
+        var fullTitle: String?
+        if system == .arcade, let set = (arcade ?? ArcadeList.shared)[stem] {
+            if set.isBIOS { return nil }
+            if let name = set.title {
+                title = ArcadeList.displayTitle(name)
+                fullTitle = name
+            }
+        }
+        var game = Game(path: url.standardizedFileURL.path, title: title, system: system)
+        game.fullTitle = fullTitle
+        return game
     }
 }

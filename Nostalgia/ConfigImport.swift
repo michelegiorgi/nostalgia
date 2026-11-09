@@ -138,16 +138,20 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-struct Game: Identifiable, Hashable, Sendable {
+/// One game as the library keeps it in `LibraryStore`. The title, the details, and the cover come from the last
+/// rebuild or sync, or from the user's edits in the inspector.
+struct Game: Identifiable, Hashable, Sendable, Codable {
     var id: String { path }
     let path: String
-    let title: String
+    var title: String
     let system: GameSystem
     var details = GameDetails()
-    /// When Nostalgia last started this game, kept across launches by `LibraryModel`.
+    /// When Nostalgia last started this game.
     var lastPlayed: Date?
     /// The catalog's full name when the title shortens it, as for an arcade set. Covers are named after it.
     var fullTitle: String?
+    /// The image file of the cover, or nil when no source had one.
+    var cover: String?
     var year: Int? { details.year }
 
     var url: URL { URL(fileURLWithPath: path) }
@@ -180,9 +184,25 @@ struct SourceFolder: Codable, Hashable, Identifiable, Sendable {
 struct LibrarySettings: Codable, Equatable, Sendable {
     var appPaths: [String: String]
     var folders: [SourceFolder]
+    /// Emulators turned off in Settings. Their games stay in the library and are hidden with their systems.
+    var disabledEmulators: Set<Emulator> = []
 
     func appPath(for emulator: Emulator) -> String? {
         appPaths[emulator.rawValue]
+    }
+
+    func isEnabled(_ emulator: Emulator) -> Bool {
+        !disabledEmulators.contains(emulator)
+    }
+}
+
+extension LibrarySettings {
+    /// Settings saved before emulators could be turned off have every emulator on.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        appPaths = try container.decode([String: String].self, forKey: .appPaths)
+        folders = try container.decode([SourceFolder].self, forKey: .folders)
+        disabledEmulators = try container.decodeIfPresent(Set<Emulator>.self, forKey: .disabledEmulators) ?? []
     }
 }
 

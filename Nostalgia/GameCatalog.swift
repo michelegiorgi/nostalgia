@@ -230,24 +230,45 @@ enum GameCatalog {
 }
 
 enum CoverStore {
-    struct Payload: Sendable {
-        var data: Data
+    /// The cover of a game, looked up in every source: OpenEmu's artwork file, or an image downloaded once into Covers.
+    static func file(for game: Game) async -> String? {
+        let facts = await GameCatalog.lookup(game)
+        return await file(facts)?.path
     }
 
-    static func load(_ facts: GameFacts) async -> Payload? {
+    static func file(_ facts: GameFacts) async -> URL? {
         if let file = facts.coverFile, let data = try? Data(contentsOf: file), looksLikeImage(data) {
-            return Payload(data: data)
+            return file
         }
         for url in facts.coverURLs {
             if Task.isCancelled { return nil }
-            if let cached = cachedData(for: url) {
-                return Payload(data: cached)
+            if cachedData(for: url) != nil {
+                return cacheURL(for: url)
             }
-            if let downloaded = await download(url) {
-                return Payload(data: downloaded)
+            if await download(url) != nil {
+                return cacheURL(for: url)
             }
         }
         return nil
+    }
+
+    /// Keeps an image the user chose as a cover under Covers/Custom, so it stays when the original moves.
+    static func storeCustom(_ data: Data, fileExtension: String) -> String? {
+        let folder = directory.appending(path: "Custom")
+        let file = folder.appending(path: UUID().uuidString).appendingPathExtension(fileExtension.isEmpty ? "img" : fileExtension)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+            return file.path
+        } catch {
+            return nil
+        }
+    }
+
+    /// Deletes a cover the user chose once it is replaced. Covers from the sources stay, since another game can share them.
+    static func removeCustom(_ path: String?) {
+        guard let path, path.hasPrefix(directory.appending(path: "Custom").path + "/") else { return }
+        try? FileManager.default.removeItem(atPath: path)
     }
 
     private static func download(_ url: URL) async -> Data? {
@@ -274,9 +295,11 @@ enum CoverStore {
     private static func cacheURL(for url: URL) -> URL {
         let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
         let name = digest.map { String(format: "%02x", $0) }.joined() + ".img"
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Application Support/Nostalgia/Covers")
-            .appending(path: name)
+        return directory.appending(path: name)
+    }
+
+    private static var directory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Nostalgia/Covers")
     }
 
     private static func looksLikeImage(_ data: Data) -> Bool {

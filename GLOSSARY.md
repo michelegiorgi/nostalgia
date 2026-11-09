@@ -29,8 +29,16 @@ A file that belongs to a boot file and is not itself a game, such as a `.bin` ne
 _Avoid_: ROM, disc
 
 **Library**:
-The set of games Nostalgia found in the emulators' folders.
+The set of games Nostalgia found in the emulators' folders, as the last sync or rebuild left it, with the user's edits.
 _Avoid_: catalog, collection
+
+**Sync**:
+Adding the games found in the folders since the last sync and dropping the ones whose file is gone, leaving every other game as it is.
+_Avoid_: rescan, refresh
+
+**Rebuild**:
+Scanning the folders and looking up every game from the start, edits lost.
+_Avoid_: reset, reindex
 
 **Inspector**:
 The column on the right of the window that shows the selected game.

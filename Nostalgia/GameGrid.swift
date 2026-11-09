@@ -90,8 +90,8 @@ private struct GameGridCell: View {
                         .fill(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear))
                 )
         }
-        .task(id: game.id) {
-            entry = await GridCovers.entry(for: game)
+        .task(id: game.cover) {
+            entry = await GridCovers.entry(for: game.cover)
         }
     }
 
@@ -120,33 +120,29 @@ private struct GameGridCell: View {
     }
 }
 
-/// Covers already shown in the grid, kept for the session so scrolling back does not look them up again.
+/// Thumbnails of the covers already shown in the grid, by file, kept for the session so scrolling back does not read them again.
 @MainActor
 private enum GridCovers {
     struct Entry {
         var image: NSImage?
     }
 
-    private static var entries: [Game.ID: Entry] = [:]
+    private static var entries: [String: Entry] = [:]
 
-    static func entry(for game: Game) async -> Entry? {
-        if let cached = entries[game.id] { return cached }
-        let facts = await Task.detached(priority: .utility) {
-            await GameCatalog.lookup(game)
-        }.value
-        guard !Task.isCancelled else { return nil }
-        let payload = await CoverStore.load(facts)
-        guard !Task.isCancelled else { return nil }
+    static func entry(for cover: String?) async -> Entry? {
+        guard let cover else { return Entry(image: nil) }
+        if let cached = entries[cover] { return cached }
         let thumbnail = await Task.detached(priority: .utility) {
-            payload.flatMap { thumbnail(from: $0.data) }
+            thumbnail(from: URL(fileURLWithPath: cover))
         }.value
+        guard !Task.isCancelled else { return nil }
         let entry = Entry(image: thumbnail.map { NSImage(cgImage: $0, size: .zero) })
-        entries[game.id] = entry
+        entries[cover] = entry
         return entry
     }
 
-    nonisolated private static func thumbnail(from data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    nonisolated private static func thumbnail(from file: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

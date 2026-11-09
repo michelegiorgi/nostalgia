@@ -11,7 +11,9 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 - Launches the matching emulator in a window, or full screen on a chosen monitor. Play becomes Stop while that emulator is running, and Stop quits it. Another game does not start until it quits. Closing the emulator returns Play
 - Filters the list by system
 - Shows the selected game in a side column, with a cover when one is available from the local OpenEmu library or a public thumbnail set
-- Shows the release year, developer, and publisher of each game, from the emulators' and OpenEmu's databases or from Wikidata
+- Shows the release year, developer, publisher, and genre of each game, from the emulators' and OpenEmu's databases or from Wikidata
+- Keeps the library in a file of its own, so it opens at once. Sync Library adds new games and drops removed ones; Rebuild Library looks everything up again
+- Lets the title, details, and cover of a game be edited in the side column, or looked up again one at a time
 - Switches between the list and a grid of covers that fills the window
 
 ## Requirements
