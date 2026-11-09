@@ -4,7 +4,7 @@ Settings is a window with a sidebar, as Xcode's and System Settings are. General
 
 The pane's name is the window's title, large in a unified toolbar, after a back and forward pair (`chevron.left`, `chevron.right`) as in Xcode's settings. The pair walks the panes opened since Settings appeared; choosing a pane in the sidebar drops the panes ahead, as a browser does. The Settings scene gives its window the preference toolbar style, which keeps the title small and centered and puts the pair on a row under it; `.windowToolbarStyle(.unified)` on the scene did not change that. The window's `toolbarStyle` is set to unified from inside the view, again on every update, since SwiftUI sets it back when the panes change.
 
-General holds what acts on the whole library: Sync Library and Rebuild Library…, each with a line under it saying what it does; see [0011](0011-library-store.md).
+General holds what acts on the whole library: Sync Library and Rebuild Library…, each with a line under it saying what it does; see [0011](0011-library-store.md). Under Window, Restore Default View shows the list again, puts the window back to 1039 by 655 points centered on its screen, and returns the list to its first columns, order, widths, and sorting by Game. It asks nothing first, since it touches no data.
 
 An emulator's pane has three groups:
 

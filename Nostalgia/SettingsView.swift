@@ -155,6 +155,16 @@ private struct GeneralSettings: View {
                 }
             }
             .disabled(model.isUpdating)
+            Section("Window") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button("Restore Default View") {
+                        model.resetView()
+                    }
+                    Text("Shows the list again, puts the window back to its first size, and returns the list to its first columns, order, widths, and sorting.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .formStyle(.grouped)
         .confirmationDialog("Rebuild the library?", isPresented: $isConfirmingRebuild) {

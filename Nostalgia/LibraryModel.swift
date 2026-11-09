@@ -17,6 +17,9 @@ final class LibraryModel {
     private(set) var isScanning = false
     /// What a rebuild or a sync is doing after the scan, shown in the status bar.
     private(set) var activity: String?
+    /// Counts the resets asked for in Settings. The window puts its layout, size, and list columns back to the defaults
+    /// each time it changes.
+    private(set) var viewResets = 0
     /// The fields being looked up again from the inspector, as "path|field".
     private(set) var refreshing: Set<String> = []
     var launchError: String?
@@ -194,6 +197,10 @@ final class LibraryModel {
     }
 
     // MARK: - Editing
+
+    func resetView() {
+        viewResets += 1
+    }
 
     func game(_ id: Game.ID) -> Game? {
         games.first { $0.id == id }

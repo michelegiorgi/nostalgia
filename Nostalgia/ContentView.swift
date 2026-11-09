@@ -2,14 +2,17 @@ import AppKit
 import Combine
 import SwiftUI
 
-enum LibraryLayout: Hashable {
+enum LibraryLayout: String, Hashable {
     case grid
     case list
 }
 
 struct ContentView: View {
     @Bindable var model: LibraryModel
-    @State private var layout = LibraryLayout.list
+    /// The last layout chosen, kept across launches.
+    @AppStorage("nostalgia.layout") private var layout = LibraryLayout.list
+    /// A new value gives the list a new table, so a reset shows the default columns at their default widths.
+    @State private var tableGeneration = 0
     @State private var gridColumns = 1
     /// The window's width, which is the grid's width once the inspector is hidden.
     @State private var windowWidth: CGFloat = 0
@@ -80,6 +83,20 @@ struct ContentView: View {
             } onInspectorWidth: { width in
                 guard abs(inset.width - width) > 0.5 else { return }
                 inset.width = width
+            }
+        }
+        .background(DefaultWindowFrame(resets: model.viewResets))
+        .onChange(of: model.viewResets) {
+            layout = .list
+            sortOrder = [KeyPathComparator(\Game.title)]
+            columns = TableColumnCustomization<Game>()
+            ListColumns.save(columns)
+            tableGeneration += 1
+            Task {
+                // The new table is in the window on the next pass; its column rules apply then.
+                try? await Task.sleep(for: .milliseconds(100))
+                columnChanges += 1
+                listClaim += 1
             }
         }
         .onChange(of: layout) { _, layout in
@@ -329,6 +346,7 @@ struct ContentView: View {
                 .defaultVisibility(.hidden)
         }
         .tableStyle(.inset(alternatesRowBackgrounds: true))
+        .id(tableGeneration)
         .onChange(of: columns) { _, columns in
             ListColumns.save(columns)
             columnChanges += 1
@@ -993,6 +1011,35 @@ private final class TrailingInsetCell: NSTextFieldCell {
     }
 }
 
+
+/// Puts the window back to the size it first opens at, centered on its screen, when `resets` changes.
+private struct DefaultWindowFrame: NSViewRepresentable {
+    static let size = CGSize(width: 1039, height: 655)
+    var resets: Int
+
+    final class Coordinator {
+        var resets = 0
+    }
+
+    func makeCoordinator() -> Coordinator {
+        let coordinator = Coordinator()
+        coordinator.resets = resets
+        return coordinator
+    }
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard context.coordinator.resets != resets else { return }
+        context.coordinator.resets = resets
+        guard let window = view.window else { return }
+        let content = NSRect(origin: .zero, size: Self.size)
+        var frame = window.frameRect(forContentRect: content)
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        frame.origin = CGPoint(x: visible.midX - frame.width / 2, y: visible.midY - frame.height / 2)
+        window.setFrame(frame, display: true, animate: true)
+    }
+}
 
 /// The list's columns as the user arranged them, kept across launches. The first time, the list shows
 /// Year, Game, Developer, and System; Publisher, Genre, Last Played, Emulator, Format, and File can be
