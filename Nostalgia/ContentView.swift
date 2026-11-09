@@ -291,7 +291,7 @@ struct ContentView: View {
             TableColumn("Year", value: \.yearText)
                 .width(min: 48, ideal: 48, max: 72)
                 .customizationID("year")
-            TableColumn("Game", value: \.title)
+            TableColumn(ListColumns.spareWidthTitle, value: \.title)
                 .width(min: 180, ideal: 309)
                 .customizationID("game")
                 .disabledCustomizationBehavior(.visibility)
@@ -430,7 +430,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.isGrid = isGrid
         if nsView.appliedColumnChanges != columnChanges {
             nsView.appliedColumnChanges = columnChanges
-            DispatchQueue.main.async { nsView.clipFirstHeader() }
+            DispatchQueue.main.async { nsView.applyColumnRules() }
         }
         guard nsView.appliedClaim != listClaim else { return }
         nsView.appliedClaim = listClaim
@@ -791,13 +791,16 @@ private final class LaunchKeyView: NSView {
     @discardableResult
     private func focusList() -> Bool {
         guard let window, let table = findTable(in: window.contentView) else { return false }
-        clipFirstHeader()
+        applyColumnRules()
         window.makeFirstResponder(table)
         return window.firstResponder === table
     }
 
-    /// Only the first visible column loses its leading separator; columns can be moved and hidden.
-    func clipFirstHeader() {
+    /// Runs after every change to the columns, since they can be moved and hidden.
+    /// Only the first visible column loses its leading separator. Only Game follows the list's width:
+    /// the others change width only when the user drags them, so a wider or narrower window never
+    /// redistributes them and a saved width stays as it was left.
+    func applyColumnRules() {
         guard let table = findTable(in: window?.contentView) as? NSTableView else { return }
         let first = table.tableColumns.first { !$0.isHidden }
         for column in table.tableColumns {
@@ -806,6 +809,9 @@ private final class LaunchKeyView: NSView {
             } else {
                 LeadingEdgeClip.remove(from: column.headerCell)
             }
+            column.resizingMask = column.title == ListColumns.spareWidthTitle
+                ? [.autoresizingMask, .userResizingMask]
+                : .userResizingMask
         }
         table.headerView?.needsDisplay = true
     }
@@ -993,6 +999,8 @@ private final class TrailingInsetCell: NSTextFieldCell {
 /// turned on from the header's menu.
 private enum ListColumns {
     private static let key = "nostalgia.listColumns"
+    /// The column that takes the spare width. See `LaunchKeyView.applyColumnRules()`.
+    static let spareWidthTitle = "Game"
 
     static func load() -> TableColumnCustomization<Game> {
         guard let data = UserDefaults.standard.data(forKey: key),
