@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A sidebar with General, for the whole library, and one pane per emulator. The panes opened are kept in a history
-/// that the back and forward buttons before the title walk through, as in Xcode's settings.
+/// A sidebar with General, for the whole library and the emulators in use, and one pane per emulator in use. The panes
+/// opened are kept in a history that the back and forward buttons before the title walk through, as in Xcode's settings.
 struct SettingsView: View {
     @Bindable var model: LibraryModel
 
@@ -30,7 +30,7 @@ struct SettingsView: View {
                 Label("General", systemImage: "gearshape")
                     .tag(Pane.general)
                 Section("Emulators") {
-                    ForEach(Emulator.allCases) { emulator in
+                    ForEach(enabledEmulators) { emulator in
                         Label {
                             Text(emulator.displayName)
                         } icon: {
@@ -77,6 +77,26 @@ struct SettingsView: View {
         }
         .frame(width: 720, height: 560)
         .background(UnifiedSettingsToolbar(title: pane.title))
+        .onChange(of: enabledEmulators) { dropTurnedOffPanes() }
+    }
+
+    private var enabledEmulators: [Emulator] {
+        Emulator.allCases.filter { model.settings.isEnabled($0) }
+    }
+
+    /// An emulator turned off leaves the sidebar, so its panes leave the history too.
+    private func dropTurnedOffPanes() {
+        var kept: [Pane] = []
+        var keptPosition = 0
+        for (index, entry) in history.enumerated() {
+            if case .emulator(let emulator) = entry, !model.settings.isEnabled(emulator) { continue }
+            if entry == kept.last { continue }
+            if index <= position { keptPosition = kept.count }
+            kept.append(entry)
+        }
+        if kept.isEmpty { kept = [.general] }
+        history = kept
+        position = min(keptPosition, kept.count - 1)
     }
 
     /// A pane chosen in the sidebar drops the forward history, as a browser does.
@@ -114,19 +134,26 @@ private struct UnifiedSettingsToolbar: NSViewRepresentable {
     }
 }
 
-/// The application's own icon, or a terminal for a command-line emulator and one that isn't found.
+/// The icon Finder shows: the application's own, the Unix executable one for a command-line emulator,
+/// or the generic application one for an application that isn't found.
 private struct EmulatorIcon: View {
     var emulator: Emulator
     var path: String?
 
     var body: some View {
-        if !emulator.isCommandLine, let path, !path.isEmpty, FileManager.default.fileExists(atPath: path) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
-                .resizable()
-                .frame(width: 16, height: 16)
-        } else {
-            Image(systemName: "terminal")
+        Image(nsImage: icon)
+            .resizable()
+            .frame(width: 16, height: 16)
+    }
+
+    private var icon: NSImage {
+        if emulator.isCommandLine {
+            return NSWorkspace.shared.icon(for: .unixExecutable)
         }
+        if let path, !path.isEmpty, FileManager.default.fileExists(atPath: path) {
+            return NSWorkspace.shared.icon(forFile: path)
+        }
+        return NSWorkspace.shared.icon(for: .applicationBundle)
     }
 }
 
@@ -136,20 +163,46 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
+                          alignment: .leading, spacing: 12) {
+                    ForEach(Emulator.allCases) { emulator in
+                        Toggle(isOn: Binding(
+                            get: { model.settings.isEnabled(emulator) },
+                            set: { model.setEnabled(emulator, $0) }
+                        )) {
+                            Text(emulator.displayName)
+                            Text(ListFormatter.localizedString(byJoining: emulator.systems.map(\.title)))
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Emulators")
+            } footer: {
+                Text("Turn on the emulators installed on your Mac.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             Section("Library") {
                 VStack(alignment: .leading, spacing: 6) {
                     Button("Sync Library") {
                         model.sync()
                     }
-                    Text("Adds the games put in the folders since the last sync and looks up their details and covers. Removes the games whose file was deleted, renamed, or moved out of the folders. The other games keep their details and your edits.")
+                    Text("Updates the library when you add or remove games in your folders.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Button("Rebuild Library…") {
+                    // The destructive role does not reliably tint a push button in a form, so the label is red too.
+                    Button(role: .destructive) {
                         isConfirmingRebuild = true
+                    } label: {
+                        Text("Rebuild Library…")
+                            .foregroundStyle(.red)
                     }
-                    Text("Scans the folders again and looks up the details and cover of every game from the start. Your edits are lost.")
+                    Text("Builds the library again from scratch. Your edits are lost.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -160,7 +213,7 @@ private struct GeneralSettings: View {
                     Button("Restore Default View") {
                         model.resetView()
                     }
-                    Text("Shows the list again, puts the window back to its first size, and returns the list to its first columns, order, widths, and sorting.")
+                    Text("Puts the window and the list back as they were at first.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -172,7 +225,7 @@ private struct GeneralSettings: View {
                 model.rebuild()
             }
         } message: {
-            Text("Every title, detail, and cover you edited goes back to what the sources have.")
+            Text("Your edits to titles, details, and covers will be lost.")
         }
     }
 }
@@ -196,14 +249,6 @@ private struct EmulatorSettings: View {
     var body: some View {
         Form {
             Section("Main") {
-                Toggle("Use \(emulator.displayName)", isOn: Binding(
-                    get: { model.settings.isEnabled(emulator) },
-                    set: { model.setEnabled(emulator, $0) }
-                ))
-                .toggleStyle(.checkbox)
-                Text(enabledText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
                 appRow
             }
             Section("Folders") {
@@ -237,18 +282,12 @@ private struct EmulatorSettings: View {
         }
     }
 
-    private var enabledText: String {
-        let systems = ListFormatter.localizedString(byJoining: emulator.systems.map(\.title))
-        return "When off, the \(systems) games are hidden and leave the system filter. The library keeps them with your edits."
-    }
-
     /// Where Reread Folders reads from. An emulator that keeps no game folder gets OpenEmu's.
     private var rereadText: String {
-        let systems = ListFormatter.localizedString(byJoining: emulator.systems.map(\.title))
         if emulator.systems.allSatisfy({ $0.openEmuFolder != nil }) {
-            return "Replaces these folders with OpenEmu's \(systems) folders, since \(emulator.displayName) keeps none, then syncs the library."
+            return "Replaces these folders with OpenEmu's."
         }
-        return "Replaces these folders with the ones in \(emulator.displayName)'s settings, then syncs the library."
+        return "Replaces these folders with the ones in \(emulator.displayName)'s settings."
     }
 
     private var allowedTypes: [UTType] {
