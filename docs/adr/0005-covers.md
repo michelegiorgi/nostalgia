@@ -19,7 +19,7 @@ Last Played is the date Nostalgia last started the game, saved by file path in t
 The details are looked up when a game enters the library, by a sync or a rebuild, not on selection, so the year column can sort; they are kept in the library and can be edited, see [0011](0011-library-store.md). Each field comes from the first source that has it:
 
 1. A TOSEC year in the file name, such as `(2000)`.
-2. For PlayStation, DuckStation's `gamedb.yaml` inside the installed app, by name and save name. For Arcade, the year and the manufacturer, as publisher, from FinalBurn Neo's DATs.
+2. For PlayStation, DuckStation's `gamedb.yaml` inside the installed app, by name and save name. For Arcade, the year and the manufacturer, as publisher, from FinalBurn Neo's DATs, or from `mame -listxml` for a MAME game.
 3. OpenVGDB, for PlayStation, Nintendo 64, GameCube, Wii, NES, SNES, Master System, Mega Drive, and Saturn.
 4. Wikidata, for whatever is still missing: every game with that platform, fetched with five SPARQL queries per system (titles and aliases, release dates, developers, publishers, genres), matched on English, Italian, and `mul` labels and aliases, and cached under Application Support/Nostalgia/Details for 30 days, checked only by a sync, a rebuild, or Look Up Again. A snapshot written before genres were fetched is replaced at once rather than after 30 days. All five queries must answer, each with one retry, or the old snapshot stays; the endpoint sometimes returns an empty body. Labels in `mul` alone were missed at first. A developer or publisher shows at most two names.
 

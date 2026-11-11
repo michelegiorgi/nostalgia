@@ -215,9 +215,16 @@ final class EmulatorProcess: @unchecked Sendable {
 
     /// A command-line emulator gets SIGTERM: Mupen64Plus, FinalBurn Neo, and BlastEm close the game and save before they exit.
     /// Mesen and Ymir ignore SIGTERM and SIGINT, so they are asked to quit as an application, as Command-Q would.
+    /// MAME ignores both signals and the request to quit as well, so it is asked through its stop file; see `MameStop`.
     func terminate() {
         guard process.isRunning else { return }
-        if emulator.isCommandLine {
+        if emulator == .mame {
+            MameStop.request()
+            // A MAME that has not seen the stop file by then is not running its frames, and is ended.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [process] in
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
+        } else if emulator.isCommandLine {
             process.terminate()
         } else {
             quitApplication(attempts: 20)
@@ -263,7 +270,7 @@ enum Launcher {
 
     static func arguments(for game: Game, display: LaunchDisplay = .window) -> [String] {
         let path = bootPath(for: game)
-        switch game.system.emulator {
+        switch game.emulator {
         case .duckstation, .pcsx2:
             var args: [String] = []
             if case .fullScreen = display { args.append("-fullscreen") }
@@ -278,7 +285,7 @@ enum Launcher {
                 return ["--batch", "--exec=\(path)"]
             }
             return ["--exec=\(path)"]
-        case .mupen64plus, .fbneo, .mesen, .blastem, .ymir:
+        case .mupen64plus, .fbneo, .mesen, .blastem, .ymir, .mame:
             return commandLine(for: game, monitor: nil).arguments
         }
     }
@@ -291,15 +298,18 @@ enum Launcher {
     /// Mesen reads the pads through Apple's GameController framework and becomes the active app
     /// by itself. Its window is placed in its own settings; see `DisplayConfig`.
     /// Ymir reads the pads through SDL but keeps its full screen monitor in its own settings too.
+    /// MAME picks the monitor itself, by its number.
     static func commandLine(for game: Game, monitor: MonitorFrame?) -> EmulatorCommand {
         let path = bootPath(for: game)
         let background = ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1"]
-        switch game.system.emulator {
+        switch game.emulator {
         case .mesen:
             return EmulatorCommand(arguments: monitor == nil ? [path] : ["--fullscreen", path])
         case .ymir:
             // -u keeps the profile in Application Support. Without it, the first start asks where the profile goes.
             return EmulatorCommand(arguments: monitor == nil ? ["-u", path] : ["-u", "-f", path], environment: background)
+        case .mame:
+            return mameCommand(for: game, monitor: monitor)
         default:
             break
         }
@@ -307,7 +317,7 @@ enum Launcher {
         if let monitor {
             environment["SDL_VIDEO_WINDOW_POS"] = "\(monitor.screenX),\(monitor.screenY)"
         }
-        switch game.system.emulator {
+        switch game.emulator {
         case .fbneo:
             // FinalBurn Neo takes the set name and finds the archive in its own ROM folders.
             // -joy is not saved; -fullscreen turns off saving fbneo.ini for that run.
@@ -333,9 +343,35 @@ enum Launcher {
         }
     }
 
+    /// MAME takes the set name and looks for it in the game's own folder, which `-rompath` puts in place of the folders
+    /// in mame.ini; a parent set and a BIOS set sit in the same folder. Nothing on the command line is saved.
+    /// `-window` and `-nowindow` override `window` in mame.ini. Full screen names the monitor with `-screen`: MAME numbers
+    /// the displays from `screen0`, the one with the menu bar, in the order Nostalgia numbers them from 1. Without
+    /// SDL's fullscreen Spaces the window covers that monitor, notch area included, with no Space to switch to.
+    /// `-skip_gameinfo` leaves out the information screen, which waits for a key before the game and the stop script run.
+    static func mameCommand(for game: Game, monitor: MonitorFrame?) -> EmulatorCommand {
+        let set = game.url.deletingPathExtension().lastPathComponent
+        var arguments = [
+            "-skip_gameinfo",
+            "-autoboot_script", MameStop.script.path,
+            "-rompath", game.url.deletingLastPathComponent().path,
+        ]
+        var environment = [
+            "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1",
+            "NOSTALGIA_STOP_FILE": MameStop.file.path,
+        ]
+        if let monitor {
+            arguments += ["-nowindow", "-screen", "screen\(monitor.number - 1)"]
+            environment["SDL_VIDEO_MAC_FULLSCREEN_SPACES"] = "0"
+        } else {
+            arguments.append("-window")
+        }
+        return EmulatorCommand(arguments: arguments + [set], environment: environment)
+    }
+
     static func openArguments(appPath: String, game: Game, display: LaunchDisplay = .window) -> [String] {
         // Flycast on macOS discards argv and only loads documents delivered through openFile:.
-        if game.system.emulator == .flycast {
+        if game.emulator == .flycast {
             return ["-a", appPath, bootPath(for: game)]
         }
         return ["-a", appPath, "--args"] + arguments(for: game, display: display)
@@ -351,12 +387,13 @@ enum Launcher {
         monitor: MonitorFrame? = nil,
         onExit: @escaping @Sendable (EmulatorProcess, Int32) -> Void = { _, _ in }
     ) throws -> Launched {
-        let emulator = game.system.emulator
+        let emulator = game.emulator
         guard let appPath, !appPath.isEmpty, FileManager.default.fileExists(atPath: appPath) else {
             throw LaunchError.missingApp(emulator)
         }
         let resolved = monitor == nil && display.monitorNumber != nil ? LaunchDisplay.window : display
         DisplayConfig.apply(emulator: emulator, display: resolved, monitor: monitor)
+        if emulator == .mame { MameStop.prepare() }
         if emulator.runsAsChildProcess {
             let executable = emulator.isCommandLine
                 ? appPath
@@ -415,6 +452,51 @@ enum Launcher {
         }
         try process.run()
         return .process(handle)
+    }
+}
+
+/// MAME ignores SIGTERM, SIGINT, and a request to quit as an application. It runs a Lua script at start instead,
+/// which looks for the stop file every quarter of a second of frames and, when it is there, removes it and ends the
+/// game as the Exit key would: the NVRAM and the settings are written and MAME exits 0. Only one game runs at a time,
+/// so one stop file serves every launch.
+enum MameStop {
+    static var folder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Nostalgia/MAME")
+    }
+
+    static var script: URL { folder.appending(path: "stop.lua") }
+    static var file: URL { folder.appending(path: "stop") }
+
+    static let source = """
+    -- Written by Nostalgia. Ends the game when Nostalgia's Stop creates the stop file.
+    local path = os.getenv("NOSTALGIA_STOP_FILE")
+    if path then
+        local frames = 0
+        nostalgia_stop = emu.add_machine_frame_notifier(function()
+            frames = frames + 1
+            if frames % 15 ~= 0 then return end
+            local file = io.open(path, "r")
+            if file then
+                file:close()
+                os.remove(path)
+                manager.machine:exit()
+            end
+        end)
+    end
+
+    """
+
+    /// Writes the script when it is missing or different, and removes a stop file left from an earlier launch.
+    static func prepare() {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if (try? String(contentsOf: script, encoding: .utf8)) != source {
+            try? source.write(to: script, atomically: true, encoding: .utf8)
+        }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    static func request() {
+        FileManager.default.createFile(atPath: file.path, contents: Data())
     }
 }
 
@@ -527,7 +609,7 @@ enum DisplayConfig {
                 }
                 return text
             }
-        case .mupen64plus, .fbneo, .blastem:
+        case .mupen64plus, .fbneo, .blastem, .mame:
             // Passed on the command line instead. See `Launcher.commandLine(for:monitor:)`.
             break
         }

@@ -274,11 +274,89 @@ if GameSystem.megaDrive.emulator != .blastem || GameSystem.saturn.emulator != .y
     failed = true
 }
 
-if Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus, .fbneo, .blastem] {
+// MAME runs a set from the game's own folder, which is an Arcade folder of MAME's, not FinalBurn Neo's.
+let mameGame = Game(path: "/Games/MAME/roms/somegame.zip", title: "Some Game", system: .arcade, emulator: .mame)
+let mameBase = [
+    "-skip_gameinfo",
+    "-autoboot_script", MameStop.script.path,
+    "-rompath", "/Games/MAME/roms",
+]
+let mameEnvironment = background.merging(["NOSTALGIA_STOP_FILE": MameStop.file.path]) { $1 }
+if Launcher.commandLine(for: mameGame, monitor: nil) != EmulatorCommand(
+    arguments: mameBase + ["-window", "somegame"],
+    environment: mameEnvironment
+) {
+    fputs("mame window: \(Launcher.commandLine(for: mameGame, monitor: nil))\n", stderr)
+    failed = true
+}
+if Launcher.commandLine(for: mameGame, monitor: dell) != EmulatorCommand(
+    arguments: mameBase + ["-nowindow", "-screen", "screen1", "somegame"],
+    environment: mameEnvironment.merging(["SDL_VIDEO_MAC_FULLSCREEN_SPACES": "0"]) { $1 }
+) {
+    fputs("mame full screen: \(Launcher.commandLine(for: mameGame, monitor: dell))\n", stderr)
+    failed = true
+}
+if Launcher.arguments(for: mameGame) != mameBase + ["-window", "somegame"] {
+    fputs("mame arguments: \(Launcher.arguments(for: mameGame))\n", stderr)
+    failed = true
+}
+if GameSystem.arcade.emulators != [.fbneo, .mame] || Emulator.mame.systems != [.arcade] || GameSystem.arcade.emulator != .fbneo {
+    fputs("arcade emulators\n", stderr)
+    failed = true
+}
+// A MAME folder scans as Arcade for MAME. Its BIOS and device sets are not games; a set MAME lists is titled by it.
+let mameFolder = FileManager.default.temporaryDirectory.appending(path: "nostalgia-verify-mame")
+try? FileManager.default.removeItem(at: mameFolder)
+try? FileManager.default.createDirectory(at: mameFolder, withIntermediateDirectories: true)
+for name in ["somegame", "neogeo", "qsound", "unknown"] {
+    FileManager.default.createFile(atPath: mameFolder.appending(path: "\(name).zip").path, contents: Data())
+}
+var mameSets: [String: ArcadeSet] = [:]
+ArcadeList.parse("""
+\t<machine name="somegame" sourcefile="snk/neogeo.cpp" romof="neogeo">
+\t\t<description>Some Game - Subtitle</description>
+\t\t<year>1996</year>
+\t</machine>
+\t<machine name="neogeo" sourcefile="snk/neogeo.cpp" isbios="yes">
+\t\t<description>Neo-Geo MV-6F</description>
+\t</machine>
+\t<machine name="qsound" sourcefile="devices/sound/qsound.cpp" isdevice="yes" runnable="no">
+\t\t<description>Q-Sound</description>
+\t</machine>
+""", into: &mameSets)
+let mameScan = Scanner.scan(
+    folders: [SourceFolder(system: .arcade, path: mameFolder.path, emulator: .mame)],
+    arcade: [:],
+    mame: mameSets
+)
+if mameScan.map(\.title).sorted() != ["Some Game - Subtitle", "unknown"]
+    || mameScan.contains(where: { $0.system != .arcade || $0.emulator != .mame }) {
+    fputs("mame scan: \(mameScan.map { "\($0.title) \($0.system) \($0.emulator)" })\n", stderr)
+    failed = true
+}
+try? FileManager.default.removeItem(at: mameFolder)
+// The library and the settings saved before MAME have the system's emulator.
+let oldGame = try? JSONDecoder().decode(Game.self, from: Data(#"{"path":"/Games/Arcade/somegame.zip","title":"Some Game","system":"arcade"}"#.utf8))
+let oldFolder = try? JSONDecoder().decode(SourceFolder.self, from: Data(#"{"system":"arcade","path":"/Games/Arcade"}"#.utf8))
+if oldGame?.emulator != .fbneo || oldFolder?.emulator != .fbneo {
+    fputs("saved before MAME: \(String(describing: oldGame)) \(String(describing: oldFolder))\n", stderr)
+    failed = true
+}
+if let encoded = try? JSONEncoder().encode(mameGame),
+   (try? JSONDecoder().decode(Game.self, from: encoded))?.emulator != .mame {
+    fputs("mame game round trip\n", stderr)
+    failed = true
+}
+if ConfigImport.mameRomPaths(showconfig: "rompath                   \"$HOME/does-not-exist;roms;/tmp\"\n") != [PathList.normalize("/tmp")] {
+    fputs("mame rompath: \(ConfigImport.mameRomPaths(showconfig: "rompath  \"roms;/tmp\""))\n", stderr)
+    failed = true
+}
+
+if Emulator.allCases.filter(\.isCommandLine) != [.mupen64plus, .blastem, .fbneo, .mame] {
     fputs("command-line emulators\n", stderr)
     failed = true
 }
-if Emulator.allCases.filter(\.runsAsChildProcess) != [.mupen64plus, .fbneo, .mesen, .blastem, .ymir] {
+if Emulator.allCases.filter(\.runsAsChildProcess) != [.mupen64plus, .mesen, .blastem, .ymir, .fbneo, .mame] {
     fputs("child-process emulators\n", stderr)
     failed = true
 }

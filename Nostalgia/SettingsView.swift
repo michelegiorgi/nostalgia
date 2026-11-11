@@ -287,7 +287,7 @@ private struct EmulatorSettings: View {
             case .app:
                 model.setAppPath(emulator, path: url.path)
             case .folder(let system):
-                model.addFolder(system: system, path: url.path)
+                model.addFolder(system: system, emulator: emulator, path: url.path)
             }
         }
     }
@@ -335,7 +335,7 @@ private struct EmulatorSettings: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(system.title)
                 .font(.headline)
-            let folders = model.folders(for: system)
+            let folders = model.folders(for: system, emulator: emulator)
             if folders.isEmpty {
                 Text("No folder")
                     .foregroundStyle(.secondary)

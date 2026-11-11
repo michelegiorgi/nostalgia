@@ -1,11 +1,18 @@
 import Foundation
 
 enum Scanner {
-    /// An arcade set is titled from FinalBurn Neo's game list, and a BIOS set is not a game.
-    /// `arcade` defaults to that list, read only when there is an Arcade folder.
-    static func scan(folders: [SourceFolder], arcade: [String: ArcadeSet]? = nil) -> [Game] {
+    /// An arcade set is titled from its emulator's game list, and a BIOS set is not a game. `arcade` defaults to
+    /// FinalBurn Neo's list, read only when there is a FinalBurn Neo folder. `mame` defaults to MAME's list for the sets
+    /// in MAME's folders, asked of the program at `mameApp`.
+    static func scan(
+        folders: [SourceFolder],
+        arcade: [String: ArcadeSet]? = nil,
+        mame: [String: ArcadeSet]? = nil,
+        mameApp: String? = nil
+    ) -> [Game] {
         let fileManager = FileManager.default
-        let arcadeSets = arcade ?? (folders.contains { $0.system == .arcade } ? ArcadeList.shared : [:])
+        let arcadeSets = arcade ?? (folders.contains { $0.emulator == .fbneo } ? ArcadeList.shared : [:])
+        var found: [(url: URL, folder: SourceFolder)] = []
         var games: [Game] = []
         var seen: Set<String> = []
 
@@ -27,12 +34,21 @@ enum Scanner {
                 guard allowed.contains(ext) else { continue }
                 let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isHiddenKey])
                 if values?.isHidden == true || values?.isRegularFile == false { continue }
-                let path = url.standardizedFileURL.path
-                guard let game = game(at: url, system: folder.system, arcade: arcadeSets),
-                      seen.insert(path).inserted
-                else { continue }
-                games.append(game)
+                found.append((url, folder))
             }
+        }
+
+        let mameSets = mame ?? MameList.sets(
+            found.filter { $0.folder.emulator == .mame }.map { $0.url.deletingPathExtension().lastPathComponent },
+            executable: mameApp
+        )
+        for (url, folder) in found {
+            let path = url.standardizedFileURL.path
+            let sets = folder.emulator == .mame ? mameSets : arcadeSets
+            guard let game = game(at: url, system: folder.system, emulator: folder.emulator, arcade: sets),
+                  seen.insert(path).inserted
+            else { continue }
+            games.append(game)
         }
 
         return games.sorted { lhs, rhs in
@@ -45,7 +61,8 @@ enum Scanner {
     }
 
     /// The game a boot file is, titled as a scan titles it, or nil for a BIOS set.
-    static func game(at url: URL, system: GameSystem, arcade: [String: ArcadeSet]? = nil) -> Game? {
+    /// `arcade` is the game list of the emulator, FinalBurn Neo's when not given.
+    static func game(at url: URL, system: GameSystem, emulator: Emulator? = nil, arcade: [String: ArcadeSet]? = nil) -> Game? {
         let stem = url.deletingPathExtension().lastPathComponent
         var title = stem
         var fullTitle: String?
@@ -56,7 +73,7 @@ enum Scanner {
                 fullTitle = name
             }
         }
-        var game = Game(path: url.standardizedFileURL.path, title: title, system: system)
+        var game = Game(path: url.standardizedFileURL.path, title: title, system: system, emulator: emulator)
         game.fullTitle = fullTitle
         return game
     }

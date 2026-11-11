@@ -1,6 +1,6 @@
 # Command-line emulators
 
-OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second, and BlastEm for Mega Drive is another. Mesen, for NES, SNES, and Master System, and Ymir, for Saturn, are applications; Nostalgia still runs the executable in each bundle as a child process.
+OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, set up for the pads and then added to Nostalgia. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second, and BlastEm for Mega Drive is another. MAME runs Arcade too, beside FinalBurn Neo, from folders of its own. Mesen, for NES, SNES, and Master System, and Ymir, for Saturn, are applications; Nostalgia still runs the executable in each bundle as a child process.
 
 ## Why OpenEmu went
 
@@ -38,7 +38,7 @@ Saved settings keep their folders, so a new system's folder shows up after that 
 
 ## Arcade with FinalBurn Neo
 
-MAME was rejected as too general. FinalBurn Neo has no Homebrew formula and no current macOS release; its own macOS app (`fbn-mac`) has no joystick support. The SDL2 port in the main repository is built from source:
+MAME was first rejected as too general, and FinalBurn Neo stays the Arcade emulator for the sets in its folders. FinalBurn Neo has no Homebrew formula and no current macOS release; its own macOS app (`fbn-mac`) has no joystick support. The SDL2 port in the main repository is built from source:
 
 ```
 git clone https://github.com/finalburnneo/FBNeo.git ~/.local/src/FBNeo
@@ -55,6 +55,14 @@ The local commit "Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set" p
 The ROM folder is `szAppRomPaths[0]` in `~/Library/Application Support/fbneo/config/fbneo.ini`, set to OpenEmu's `Game Library/roms/Arcade/`. FinalBurn Neo writes its defaults there the first time a game fails to load.
 
 FinalBurn Neo maps the pads itself through SDL's game controller layer: Select is coin, Start is start, B, A, Y, and X are buttons 1 to 4, and the left stick and the D-pad move. It resolves those buttons only for the pads that are on at that moment, and on the first launch of a game it saves the mapping in `config/games/<set>.ini` and keeps it from then on. A game first started with one pad gets player 2 on raw buttons 6 and 7 (Start and L3). The first launch of each game is made with both pads on; a game that got the wrong mapping is fixed by deleting its `.ini`.
+
+## Arcade with MAME as well
+
+MAME was added later for the sets FinalBurn Neo does not run, with folders of its own. It comes from Homebrew (0.289) and was already set up, pads included, before Nostalgia used it; Nostalgia only chooses a window or full screen on a monitor and stops it. Every set in a MAME folder is an Arcade game, whatever the machine, so the system filter keeps one Arcade and the two emulators are told apart by their folders and the Emulator column. A game records the emulator of the folder it came from, and a library or settings saved before MAME read as FinalBurn Neo.
+
+MAME reads both `~/Library/Application Support/mame/mame.ini` and `~/.mame/mame.ini`; a key in the first wins, and the second fills the rest, which is where `background_input 1` comes from. It is built against SDL3 and names the monitors `screen0` and up, in the order of `NSScreen.screens` here: the built-in display, which has the menu bar, then the Dell. `SDL_VIDEO_WINDOW_POS` is not needed. Its full screen at layer 25 matches the monitor's frame with `SDL_VIDEO_MAC_FULLSCREEN_SPACES=0`; without it, it is a Space of its own and leaves out the notch area.
+
+MAME ignores SIGTERM and SIGINT, and `NSRunningApplication.terminate()` too, which is why it is stopped through a Lua script and a stop file; see [0002-launch-commands.md](0002-launch-commands.md). A script given with `-autoboot_script` starts once emulated time runs, so the information screen, which waits for a key, holds it back: Nostalgia passes `-skip_gameinfo`.
 
 ## NES, SNES, and Master System with Mesen
 

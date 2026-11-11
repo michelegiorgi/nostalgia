@@ -6,10 +6,11 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
     case flycast
     case dolphin
     case mupen64plus
-    case fbneo
     case mesen
     case blastem
     case ymir
+    case fbneo
+    case mame
 
     var id: String { rawValue }
 
@@ -24,6 +25,7 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
         case .mesen: "Mesen"
         case .blastem: "BlastEm"
         case .ymir: "Ymir"
+        case .mame: "MAME"
         }
     }
 
@@ -31,7 +33,7 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
     var isCommandLine: Bool {
         switch self {
         case .duckstation, .pcsx2, .flycast, .dolphin, .mesen, .ymir: false
-        case .mupen64plus, .fbneo, .blastem: true
+        case .mupen64plus, .fbneo, .blastem, .mame: true
         }
     }
 
@@ -41,7 +43,7 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
     var runsAsChildProcess: Bool {
         switch self {
         case .duckstation, .pcsx2, .flycast, .dolphin: false
-        case .mupen64plus, .fbneo, .mesen, .blastem, .ymir: true
+        case .mupen64plus, .fbneo, .mesen, .blastem, .ymir, .mame: true
         }
     }
 
@@ -62,11 +64,13 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
             // The local build picks the monitor for full screen; Homebrew's opens on the main display.
             let home = FileManager.default.homeDirectoryForCurrentUser
             return [home.appending(path: ".local/bin/blastem").path, "/opt/homebrew/bin/blastem", "/usr/local/bin/blastem"]
+        case .mame:
+            return ["/opt/homebrew/bin/mame", "/usr/local/bin/mame"]
         }
     }
 
     var systems: [GameSystem] {
-        GameSystem.allCases.filter { $0.emulator == self }
+        GameSystem.allCases.filter { $0.emulators.contains(self) }
     }
 }
 
@@ -77,12 +81,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
     case nintendo64
     case gamecube
     case wii
-    case arcade
     case nes
     case snes
     case masterSystem
     case megaDrive
     case saturn
+    case arcade
 
     var id: String { rawValue }
 
@@ -103,6 +107,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The emulator a folder of this system gets when nothing else is said. Arcade's is FinalBurn Neo.
     var emulator: Emulator {
         switch self {
         case .playstation: .duckstation
@@ -115,6 +120,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .megaDrive: .blastem
         case .saturn: .ymir
         }
+    }
+
+    /// Every emulator that runs this system. Arcade has FinalBurn Neo and MAME, each with its own folders;
+    /// every set MAME runs is an Arcade game, whatever the machine.
+    var emulators: [Emulator] {
+        self == .arcade ? [.fbneo, .mame] : [emulator]
     }
 
     var bootExtensions: Set<String> {
@@ -166,6 +177,8 @@ struct Game: Identifiable, Hashable, Sendable, Codable {
     let path: String
     var title: String
     let system: GameSystem
+    /// The emulator that starts the game: the one whose folder it was found in.
+    let emulator: Emulator
     var details = GameDetails()
     /// When Nostalgia last started this game.
     var lastPlayed: Date?
@@ -183,7 +196,7 @@ struct Game: Identifiable, Hashable, Sendable, Codable {
     var developerText: String { details.developer ?? "" }
     var publisherText: String { details.publisher ?? "" }
     var genreText: String { details.genre ?? "" }
-    var emulatorText: String { system.emulator.displayName }
+    var emulatorText: String { emulator.displayName }
     /// Never played sorts as the oldest.
     var lastPlayedOrder: Date { lastPlayed ?? .distantPast }
     var lastPlayedText: String { lastPlayed.map(Self.playedText) ?? "Never" }
@@ -195,11 +208,49 @@ struct Game: Identifiable, Hashable, Sendable, Codable {
     }
 }
 
+extension Game {
+    init(path: String, title: String, system: GameSystem, emulator: Emulator? = nil) {
+        self.path = path
+        self.title = title
+        self.system = system
+        self.emulator = emulator ?? system.emulator
+    }
+
+    /// A library saved before a system could have more than one emulator has the system's emulator for every game.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        path = try container.decode(String.self, forKey: .path)
+        title = try container.decode(String.self, forKey: .title)
+        system = try container.decode(GameSystem.self, forKey: .system)
+        emulator = try container.decodeIfPresent(Emulator.self, forKey: .emulator) ?? system.emulator
+        details = try container.decodeIfPresent(GameDetails.self, forKey: .details) ?? GameDetails()
+        lastPlayed = try container.decodeIfPresent(Date.self, forKey: .lastPlayed)
+        fullTitle = try container.decodeIfPresent(String.self, forKey: .fullTitle)
+        cover = try container.decodeIfPresent(String.self, forKey: .cover)
+    }
+}
+
+/// A folder of games for one system, scanned for one emulator. Arcade has folders for FinalBurn Neo and for MAME.
 struct SourceFolder: Codable, Hashable, Identifiable, Sendable {
     var system: GameSystem
     var path: String
+    var emulator: Emulator
 
-    var id: String { "\(system.rawValue)\n\(path)" }
+    var id: String { "\(emulator.rawValue)\n\(system.rawValue)\n\(path)" }
+
+    init(system: GameSystem, path: String, emulator: Emulator? = nil) {
+        self.system = system
+        self.path = path
+        self.emulator = emulator ?? system.emulator
+    }
+
+    /// Settings saved before a system could have more than one emulator have the system's emulator for every folder.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        system = try container.decode(GameSystem.self, forKey: .system)
+        path = try container.decode(String.self, forKey: .path)
+        emulator = try container.decodeIfPresent(Emulator.self, forKey: .emulator) ?? system.emulator
+    }
 }
 
 struct LibrarySettings: Codable, Equatable, Sendable {
@@ -287,9 +338,9 @@ enum ConfigImport {
     static func load() -> LibrarySettings {
         var folders: [SourceFolder] = []
 
-        func add(_ system: GameSystem, paths: [String]) {
+        func add(_ system: GameSystem, paths: [String], emulator: Emulator? = nil) {
             for path in paths where !path.isEmpty {
-                let folder = SourceFolder(system: system, path: path)
+                let folder = SourceFolder(system: system, path: path, emulator: emulator)
                 if !folders.contains(folder) {
                     folders.append(folder)
                 }
@@ -328,6 +379,9 @@ enum ConfigImport {
         if let text = read(home.appending(path: "Library/Application Support/fbneo/config/fbneo.ini")) {
             add(.arcade, paths: fbneoRomPaths(text))
         }
+        if let mame = discover(.mame) {
+            add(.arcade, paths: mameRomPaths(executable: mame), emulator: .mame)
+        }
 
         // Mupen64Plus, Mesen, BlastEm, and Ymir keep no game folder. Their games start in the folders OpenEmu used for them.
         let openEmuRoms = home.appending(path: "Library/Application Support/OpenEmu/Game Library/roms")
@@ -363,6 +417,52 @@ enum ConfigImport {
             }
             return PathList.normalize(path)
         }
+    }
+
+    /// MAME's own `rompath`, as `-showconfig` resolves it from every mame.ini it reads. Paths are separated by
+    /// semicolons and can start with `$HOME` or `~`. A relative path, such as the default `roms`, depends on the folder
+    /// MAME starts in and is left out, and so is a folder that does not exist.
+    static func mameRomPaths(executable: String) -> [String] {
+        guard let output = run(executable, ["-showconfig"]) else { return [] }
+        return mameRomPaths(showconfig: output)
+    }
+
+    static func mameRomPaths(showconfig output: String) -> [String] {
+        guard let line = output.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("rompath ") }) else { return [] }
+        var value = line.dropFirst("rompath".count).trimmingCharacters(in: .whitespaces)
+        if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+            value = String(value.dropFirst().dropLast())
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return value.split(separator: ";").compactMap { part -> String? in
+            var path = part.trimmingCharacters(in: .whitespaces)
+            if path.hasPrefix("$HOME") { path = home + path.dropFirst("$HOME".count) }
+            path = (path as NSString).expandingTildeInPath
+            guard path.hasPrefix("/") else { return nil }
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                return nil
+            }
+            return PathList.normalize(path)
+        }
+    }
+
+    /// The standard output of a program that prints and exits, or nil when it fails. With `anyStatus`, the output
+    /// counts whatever the exit status: MAME ends with 5 when one of the sets it was asked about is unknown.
+    static func run(_ executable: String, _ arguments: [String], anyStatus: Bool = false) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let output = Pipe()
+        process.standardOutput = output
+        do { try process.run() } catch { return nil }
+        // Read before waiting: a full pipe would stall the program.
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard anyStatus || process.terminationStatus == 0 else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     static func discover(_ emulator: Emulator) -> String? {

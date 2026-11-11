@@ -79,12 +79,12 @@ final class LibraryModel {
 
     /// The games of the emulators that are turned on.
     var visibleGames: [Game] {
-        games.filter { settings.isEnabled($0.system.emulator) }
+        games.filter { settings.isEnabled($0.emulator) }
     }
 
-    /// The systems the filter offers: those of the emulators that are turned on.
+    /// The systems the filter offers: those with an emulator that is turned on.
     var enabledSystems: [GameSystem] {
-        GameSystem.allCases.filter { settings.isEnabled($0.emulator) }
+        GameSystem.allCases.filter { $0.emulators.contains(where: settings.isEnabled) }
     }
 
     var filteredGames: [Game] {
@@ -122,7 +122,8 @@ final class LibraryModel {
     }
 
     private func update(keepingKnown: Bool, only emulator: Emulator? = nil) {
-        let folders = settings.folders.filter { folder in emulator.map { folder.system.emulator == $0 } ?? true }
+        let folders = settings.folders.filter { folder in emulator.map { folder.emulator == $0 } ?? true }
+        let mameApp = settings.appPath(for: .mame)
         let generation = UUID()
         scanGeneration = generation
         isScanning = true
@@ -130,12 +131,12 @@ final class LibraryModel {
         let known = Dictionary(games.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         Task {
             let scanned = await Task.detached(priority: .userInitiated) {
-                Scanner.scan(folders: folders)
+                Scanner.scan(folders: folders, mameApp: mameApp)
             }.value
             guard scanGeneration == generation else { return }
             let played = Self.loadLastPlayed()
             var pending: [Game] = []
-            let others = emulator.map { emulator in games.filter { $0.system.emulator != emulator } } ?? []
+            let others = emulator.map { emulator in games.filter { $0.emulator != emulator } } ?? []
             let otherPaths = Set(others.map(\.path))
             games = others + scanned.filter { !otherPaths.contains($0.path) }.map { game in
                 if keepingKnown, let existing = known[game.path] { return existing }
@@ -160,9 +161,10 @@ final class LibraryModel {
         guard !pending.isEmpty else { return }
         activity = "Looking up details…"
         let duckStation = settings.appPath(for: .duckstation)
+        let mameApp = settings.appPath(for: .mame)
         for allowNetwork in [false, true] {
             let found = await Task.detached(priority: .utility) {
-                await GameDetailsLookup.lookup(pending, duckStationApp: duckStation, allowNetwork: allowNetwork)
+                await GameDetailsLookup.lookup(pending, duckStationApp: duckStation, mameApp: mameApp, allowNetwork: allowNetwork)
             }.value
             guard scanGeneration == generation else { return }
             for index in games.indices {
@@ -258,11 +260,17 @@ final class LibraryModel {
         let key = Self.refreshKey(id, field)
         guard refreshing.insert(key).inserted else { return }
         let duckStation = settings.appPath(for: .duckstation)
+        let mameApp = settings.appPath(for: .mame)
         Task {
             defer { refreshing.remove(key) }
             switch field {
             case .title:
-                guard let scanned = Scanner.game(at: game.url, system: game.system) else { return }
+                let scanned = await Task.detached(priority: .userInitiated) { () -> Game? in
+                    let stem = game.url.deletingPathExtension().lastPathComponent
+                    let sets = game.emulator == .mame ? MameList.sets([stem], executable: mameApp) : nil
+                    return Scanner.game(at: game.url, system: game.system, emulator: game.emulator, arcade: sets)
+                }.value
+                guard let scanned else { return }
                 change(id) { game in
                     game.title = scanned.title
                     game.fullTitle = scanned.fullTitle
@@ -275,7 +283,7 @@ final class LibraryModel {
                 }
             case .year, .developer, .publisher, .genre:
                 let found = await Task.detached(priority: .userInitiated) {
-                    await GameDetailsLookup.lookup([game], duckStationApp: duckStation, allowNetwork: true)[game.id]
+                    await GameDetailsLookup.lookup([game], duckStationApp: duckStation, mameApp: mameApp, allowNetwork: true)[game.id]
                 }.value ?? GameDetails()
                 change(id) { game in
                     switch field {
@@ -310,11 +318,11 @@ final class LibraryModel {
     /// Replaces the folders of one emulator's systems with the ones its configuration names, then syncs.
     /// The other emulators' folders and every application path stay as they are.
     func rereadFolders(for emulator: Emulator) {
-        let fresh = ConfigImport.load().folders.filter { $0.system.emulator == emulator }
+        let fresh = ConfigImport.load().folders.filter { $0.emulator == emulator }
         var folders: [SourceFolder] = []
         var placed = false
         for folder in settings.folders {
-            if folder.system.emulator == emulator {
+            if folder.emulator == emulator {
                 if !placed {
                     folders += fresh
                     placed = true
@@ -337,8 +345,8 @@ final class LibraryModel {
             settings.disabledEmulators.remove(emulator)
         } else {
             settings.disabledEmulators.insert(emulator)
-            if systemFilter?.emulator == emulator { systemFilter = nil }
-            selection = selection.filter { id in game(id).map { $0.system.emulator != emulator } ?? false }
+            if let systemFilter, !systemFilter.emulators.contains(where: settings.isEnabled) { self.systemFilter = nil }
+            selection = selection.filter { id in game(id).map { $0.emulator != emulator } ?? false }
         }
         persist()
     }
@@ -354,22 +362,22 @@ final class LibraryModel {
         }
     }
 
-    func addFolder(system: GameSystem, path: String) {
-        let folder = SourceFolder(system: system, path: PathList.normalize(path))
+    func addFolder(system: GameSystem, emulator: Emulator, path: String) {
+        let folder = SourceFolder(system: system, path: PathList.normalize(path), emulator: emulator)
         guard !folder.path.isEmpty, !settings.folders.contains(folder) else { return }
         settings.folders.append(folder)
         persist()
-        sync(system.emulator)
+        sync(emulator)
     }
 
     func removeFolder(_ folder: SourceFolder) {
         settings.folders.removeAll { $0 == folder }
         persist()
-        sync(folder.system.emulator)
+        sync(folder.emulator)
     }
 
-    func folders(for system: GameSystem) -> [SourceFolder] {
-        settings.folders.filter { $0.system == system }
+    func folders(for system: GameSystem, emulator: Emulator) -> [SourceFolder] {
+        settings.folders.filter { $0.system == system && $0.emulator == emulator }
     }
 
     func launchSelected() {
@@ -440,7 +448,7 @@ final class LibraryModel {
 
     private func launch(_ game: Game) {
         guard !isRunning else { return }
-        let appPath = settings.appPath(for: game.system.emulator)
+        let appPath = settings.appPath(for: game.emulator)
         let screens = MonitorFrame.connected()
         let display = launchDisplay.resolved(screenCount: screens.count)
         let monitor = screens.first { $0.number == display.monitorNumber }

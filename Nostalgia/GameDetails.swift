@@ -39,14 +39,18 @@ struct GameDetails: Codable, Hashable, Sendable {
 }
 
 /// Looks up the details of every game in the library. Each field comes from the first source that has it:
-/// a TOSEC year in the file name, DuckStation's game database, FinalBurn Neo's game list, OpenVGDB, then a Wikidata snapshot
+/// a TOSEC year in the file name, DuckStation's game database, FinalBurn Neo's or MAME's game list, OpenVGDB, then a Wikidata snapshot
 /// per system cached under Application Support/Nostalgia/Details.
 enum GameDetailsLookup {
     /// With `allowNetwork` false, only local sources and an existing Wikidata snapshot are read.
-    static func lookup(_ games: [Game], duckStationApp: String?, allowNetwork: Bool) async -> [Game.ID: GameDetails] {
+    static func lookup(_ games: [Game], duckStationApp: String?, mameApp: String?, allowNetwork: Bool) async -> [Game.ID: GameDetails] {
         var found: [Game.ID: GameDetails] = [:]
         var duckStation: TitleIndex?
         var missing: [GameSystem: [Game]] = [:]
+        let mameSets = MameList.sets(
+            games.filter { $0.emulator == .mame }.map { $0.url.deletingPathExtension().lastPathComponent },
+            executable: mameApp
+        )
 
         for game in games {
             var details = GameDetails(year: tosecYear(game.title))
@@ -56,7 +60,8 @@ enum GameDetailsLookup {
                 }
                 details.fill(from: duckStation?.details(for: game.title, system: game.system))
             }
-            if game.system == .arcade, let set = ArcadeList.shared[game.url.deletingPathExtension().lastPathComponent] {
+            let sets = game.emulator == .mame ? mameSets : ArcadeList.shared
+            if game.system == .arcade, let set = sets[game.url.deletingPathExtension().lastPathComponent] {
                 details.fill(from: GameDetails(year: set.year, publisher: set.manufacturer))
             }
             if !details.isComplete {

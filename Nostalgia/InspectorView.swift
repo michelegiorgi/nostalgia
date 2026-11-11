@@ -151,7 +151,7 @@ struct InspectorView: View {
                 cell("Format", game.format)
             }
             GridRow {
-                emulatorCell(game.system.emulator)
+                emulatorCell(game.emulator)
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
             }
         }

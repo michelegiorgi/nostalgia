@@ -19,7 +19,7 @@ The Wikidata snapshots no longer refresh on their own every 30 days at launch. T
 
 ## Editing
 
-The title, Year, Developer, Publisher, Genre, and the cover can be edited in the inspector; see [0004](0004-inspector-and-accent.md). An edit is saved to the library at once. Editing the title changes only the name Nostalgia shows: the file is not renamed, since FinalBurn Neo loads an arcade set by its file name. An empty title is ignored, an empty detail becomes unknown, and a year that is not a number leaves the year as it was.
+The title, Year, Developer, Publisher, Genre, and the cover can be edited in the inspector; see [0004](0004-inspector-and-accent.md). An edit is saved to the library at once. Editing the title changes only the name Nostalgia shows: the file is not renamed, since FinalBurn Neo and MAME load an arcade set by its file name. An empty title is ignored, an empty detail becomes unknown, and a year that is not a number leaves the year as it was.
 
 Look Up Again, after a value on hover, looks up that one field of that one game the way a rebuild would. The title goes back to the one the scan gives. The details and the cover are matched on the current title, so correcting a title can find a better match. A source with nothing for that field leaves it unknown.
 
