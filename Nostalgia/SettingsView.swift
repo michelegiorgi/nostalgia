@@ -73,11 +73,31 @@ struct SettingsView: View {
                     }
                     .controlGroupStyle(.navigation)
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        switch pane {
+                        case .general: model.sync()
+                        case .emulator(let emulator): model.sync(emulator)
+                        }
+                    } label: {
+                        Label(syncTitle, systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(model.isUpdating)
+                    .help(syncTitle)
+                }
             }
         }
         .frame(width: 720, height: 560)
         .background(UnifiedSettingsToolbar(title: pane.title))
         .onChange(of: enabledEmulators) { dropTurnedOffPanes() }
+    }
+
+    /// General syncs every emulator's folders; an emulator's pane syncs only its own.
+    private var syncTitle: String {
+        switch pane {
+        case .general: "Sync Library"
+        case .emulator(let emulator): "Sync \(emulator.displayName)"
+        }
     }
 
     private var enabledEmulators: [Emulator] {
@@ -134,8 +154,8 @@ private struct UnifiedSettingsToolbar: NSViewRepresentable {
     }
 }
 
-/// The icon Finder shows: the application's own, the Unix executable one for a command-line emulator,
-/// or the generic application one for an application that isn't found.
+/// The application's own icon, the emulator's logo from the asset catalog for a command-line emulator,
+/// or the generic application icon for an application that isn't found.
 private struct EmulatorIcon: View {
     var emulator: Emulator
     var path: String?
@@ -148,7 +168,7 @@ private struct EmulatorIcon: View {
 
     private var icon: NSImage {
         if emulator.isCommandLine {
-            return NSWorkspace.shared.icon(for: .unixExecutable)
+            return NSImage(named: "Emulator-\(emulator.rawValue)") ?? NSWorkspace.shared.icon(for: .unixExecutable)
         }
         if let path, !path.isEmpty, FileManager.default.fileExists(atPath: path) {
             return NSWorkspace.shared.icon(forFile: path)
@@ -185,12 +205,12 @@ private struct GeneralSettings: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            Section("Library") {
+            Section("Reset") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Button("Sync Library") {
-                        model.sync()
+                    Button("Restore Default View") {
+                        model.resetView()
                     }
-                    Text("Updates the library when you add or remove games in your folders.")
+                    Text("Puts the window and the list back as they were at first.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -202,18 +222,8 @@ private struct GeneralSettings: View {
                         Text("Rebuild Library…")
                             .foregroundStyle(.red)
                     }
+                    .disabled(model.isUpdating)
                     Text("Builds the library again from scratch. Your edits are lost.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .disabled(model.isUpdating)
-            Section("Window") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Button("Restore Default View") {
-                        model.resetView()
-                    }
-                    Text("Puts the window and the list back as they were at first.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

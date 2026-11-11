@@ -115,13 +115,14 @@ final class LibraryModel {
     }
 
     /// Adds the games found since the last sync, with their details and covers, and drops the ones whose file is gone.
-    /// The games already in the library are left as they are.
-    func sync() {
-        update(keepingKnown: true)
+    /// The games already in the library are left as they are. Given an emulator, only its folders are scanned
+    /// and the other emulators' games stay as they are.
+    func sync(_ emulator: Emulator? = nil) {
+        update(keepingKnown: true, only: emulator)
     }
 
-    private func update(keepingKnown: Bool) {
-        let folders = settings.folders
+    private func update(keepingKnown: Bool, only emulator: Emulator? = nil) {
+        let folders = settings.folders.filter { folder in emulator.map { folder.system.emulator == $0 } ?? true }
         let generation = UUID()
         scanGeneration = generation
         isScanning = true
@@ -134,7 +135,9 @@ final class LibraryModel {
             guard scanGeneration == generation else { return }
             let played = Self.loadLastPlayed()
             var pending: [Game] = []
-            games = scanned.map { game in
+            let others = emulator.map { emulator in games.filter { $0.system.emulator != emulator } } ?? []
+            let otherPaths = Set(others.map(\.path))
+            games = others + scanned.filter { !otherPaths.contains($0.path) }.map { game in
                 if keepingKnown, let existing = known[game.path] { return existing }
                 var fresh = game
                 fresh.lastPlayed = known[game.path]?.lastPlayed ?? played[game.path]
@@ -324,7 +327,7 @@ final class LibraryModel {
         guard folders != settings.folders else { return }
         settings.folders = folders
         persist()
-        sync()
+        sync(emulator)
     }
 
     /// Turns an emulator on or off. Off hides its games and its systems; the library keeps them as they are.
@@ -356,13 +359,13 @@ final class LibraryModel {
         guard !folder.path.isEmpty, !settings.folders.contains(folder) else { return }
         settings.folders.append(folder)
         persist()
-        sync()
+        sync(system.emulator)
     }
 
     func removeFolder(_ folder: SourceFolder) {
         settings.folders.removeAll { $0 == folder }
         persist()
-        sync()
+        sync(folder.system.emulator)
     }
 
     func folders(for system: GameSystem) -> [SourceFolder] {
