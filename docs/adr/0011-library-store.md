@@ -17,7 +17,7 @@ The details come from the local sources and the cached snapshots first, then fro
 
 ## Status bar
 
-The status bar under the list shows the number of games on the left and what Nostalgia is doing on the right: Playing and the game's title while a game runs, then Scanning folders…, Updating details and covers… with the covers found so far, Updating game details…, or Finding covers… with a count, and Ready when it is doing nothing. A game running comes first. The count used to share the left side with the activity, which hid it while the library updated.
+The status bar under the list shows the number of games on the left and the library's update on the right: Scanning folders…, Updating details and covers… with the covers found so far, Updating game details…, or Finding covers… with a count. With no update running the right side is empty; Ready and Playing with the game's title were shown there at first and taken out, since Play already shows a game running. The count used to share the left side with the update, which hid it while the library updated.
 
 The Wikidata snapshots no longer refresh on their own every 30 days at launch. They are checked only when a sync, a rebuild, or Look Up Again needs them.
 

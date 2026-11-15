@@ -18,8 +18,6 @@ final class LibraryModel {
     /// A rebuild or a sync after its scan: the details are being looked up, and how many covers are found so far.
     private(set) var isLookingUpDetails = false
     private(set) var coverProgress: CoverProgress?
-    /// The title of the game running, for the status bar.
-    private(set) var playingTitle: String?
     /// Counts the resets asked for in Settings. The window puts its layout, size, and list columns back to the defaults
     /// each time it changes.
     private(set) var viewResets = 0
@@ -117,15 +115,14 @@ final class LibraryModel {
 
     var isUpdating: Bool { isScanning || isLookingUpDetails || coverProgress != nil }
 
-    /// What Nostalgia is doing, on the trailing side of the status bar. A game running comes first.
+    /// The library's update in the background, on the trailing side of the status bar. Empty when there is none.
     var statusText: String {
-        if isRunning { return playingTitle.map { "Playing \($0)" } ?? "Playing" }
         if isScanning { return "Scanning folders…" }
         switch (isLookingUpDetails, coverProgress) {
         case (true, let covers?): return "Updating details and covers… \(covers.done) of \(covers.total)"
         case (true, nil): return "Updating game details…"
         case (false, let covers?): return "Finding covers… \(covers.done) of \(covers.total)"
-        case (false, nil): return "Ready"
+        case (false, nil): return ""
         }
     }
 
@@ -491,7 +488,6 @@ final class LibraryModel {
         let display = launchDisplay.resolved(screenCount: screens.count)
         let monitor = screens.first { $0.number == display.monitorNumber }
         isRunning = true
-        playingTitle = game.title
         stopAttempt += 1
         let attempt = stopAttempt
         launchAttempt = attempt
@@ -603,7 +599,6 @@ final class LibraryModel {
         running = nil
         runningProcess = nil
         isRunning = false
-        playingTitle = nil
     }
 
     private func persist() {
