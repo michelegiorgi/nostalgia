@@ -476,6 +476,7 @@ private final class LaunchKeyView: NSView {
                 layoutSwitchEnd = CACurrentMediaTime() + 0.8
                 fitTitlebarBackground()
                 holdToolbarGlass()
+                coverInspectorEdge()
                 showRunningLight()
             }
         }
@@ -486,6 +487,7 @@ private final class LaunchKeyView: NSView {
     private weak var observedGridClip: NSClipView?
     private var gridScrollObserver: NSObjectProtocol?
     private var gridScrolled = false
+    private weak var edgeCover: NSView?
     var appliedClaim = 0
     var appliedColumnChanges = 0
     private var monitors: [Any] = []
@@ -551,6 +553,7 @@ private final class LaunchKeyView: NSView {
             guard let self, (note.object as? NSView)?.window === self.window else { return }
             self.reportInspectorWidth()
             self.hideMainTitlebarBackground()
+            self.revealEdgeCover()
         })
         widthRetryDeadline = CACurrentMediaTime() + 3
         widthChecks = 0
@@ -643,6 +646,54 @@ private final class LaunchKeyView: NSView {
             if let match = firstSubview(named: name, in: subview) { return match }
         }
         return nil
+    }
+
+    /// As the inspector slides out for the grid, the window server keeps drawing its top leading corner for a few frames:
+    /// a grey block, the toolbar's height and about 42 points wide, stays where the inspector's edge was.
+    /// It sits under the title bar, so a block of the content's color in the title bar, behind the toolbar's groups,
+    /// covers it for that moment and then fades. The block shows only once the inspector's edge has slid past it,
+    /// so it never hides the inspector itself.
+    private func coverInspectorEdge() {
+        edgeCover?.removeFromSuperview()
+        edgeCover = nil
+        guard isGrid, let window, let frame = window.contentView?.superview,
+              let titlebar = firstSubview(named: "NSTitlebarView", in: frame),
+              let toolbar = firstSubview(named: "NSToolbarView", in: titlebar),
+              let inspector = widestVerticalSplit(in: window.contentView)?.arrangedSubviews.last,
+              !inspector.isHidden
+        else { return }
+        let edge = inspector.convert(inspector.bounds, to: titlebar).minX
+        let cover = NSView(frame: NSRect(x: edge - 2, y: 0, width: 56, height: titlebar.bounds.height))
+        cover.wantsLayer = true
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            cover.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        }
+        cover.isHidden = true
+        titlebar.addSubview(cover, positioned: .below, relativeTo: toolbar)
+        edgeCover = cover
+        // In case the slide reports no frame past the block.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak cover] in
+            cover?.isHidden = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak cover] in
+            guard let cover else { return }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.15
+                cover.animator().alphaValue = 0
+            }, completionHandler: {
+                cover.removeFromSuperview()
+                if self?.edgeCover === cover { self?.edgeCover = nil }
+            })
+        }
+    }
+
+    /// Shows the block over the inspector's old edge once the sliding inspector has cleared it.
+    private func revealEdgeCover() {
+        guard let cover = edgeCover, cover.isHidden, let superview = cover.superview,
+              let inspector = widestVerticalSplit(in: window?.contentView)?.arrangedSubviews.last
+        else { return }
+        let edge = inspector.isHidden ? CGFloat.infinity : inspector.convert(inspector.bounds, to: superview).minX
+        if edge >= cover.frame.maxX { cover.isHidden = false }
     }
 
     private func hideMainTitlebarBackground() {
