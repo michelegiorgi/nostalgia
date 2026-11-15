@@ -561,6 +561,23 @@ private final class LaunchKeyView: NSView {
             // The grid may join the window between the scheduled passes; each frame of the slide hides its pocket too.
             if self.isGrid, CACurrentMediaTime() < self.pocketHoldEnd { self.setGridPocketHidden(true) }
         })
+        // Closed by Reset Nostalgia and opened again after setup, the window comes back with the same views, so this
+        // method doesn't run again, while AppKit shows the main column's title bar background once more.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.window?.occlusionState.contains(.visible) == true else { return }
+                self.settleWindow()
+            }
+        })
+        settleWindow()
+    }
+
+    /// Places the toolbar inset, the title bar background, and the running light for the window as it is now shown.
+    private func settleWindow() {
         widthRetryDeadline = CACurrentMediaTime() + 3
         widthChecks = 0
         reportInspectorWidth()

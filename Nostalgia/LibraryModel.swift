@@ -30,6 +30,9 @@ final class LibraryModel {
     /// True on a first launch, until the setup window is finished or skipped. The settings are then what was found
     /// on this Mac, and nothing is saved or scanned yet.
     private(set) var needsSetup = false
+    /// Counts the resets from Settings. The setup window starts from its first step each time it changes, since
+    /// SwiftUI keeps a closed window's state for the next time it opens.
+    private(set) var setupRuns = 0
 
     private var scanGeneration = UUID()
     private var running: LaunchedEmulator?
@@ -107,6 +110,7 @@ final class LibraryModel {
         launchDisplay = LaunchDisplay(stored: nil)
         settings = ConfigImport.load()
         needsSetup = true
+        setupRuns += 1
     }
 
     /// Every value in the app's defaults, the window's place and the list's columns included.

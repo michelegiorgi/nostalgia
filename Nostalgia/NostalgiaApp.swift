@@ -80,7 +80,9 @@ private struct SetupWindow: View {
     @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
+        // A new identity after each reset starts setup from the welcome, with what this Mac has now.
         SetupView(model: library)
+            .id(library.setupRuns)
             .background(QuitOnClose { library.needsSetup })
             .onAppear {
                 if !library.needsSetup { dismissWindow(id: "setup") }

@@ -13,6 +13,8 @@ Skip, at the top right, ends setup at any step. Ending it, by Skip or at the las
 
 ## Which window opens
 
+SwiftUI keeps a closed window's state for the next time it opens in the same run, so setup opened again by Reset Nostalgia… showed the step reached the time before. The setup view takes a new identity on each reset, which starts it from the welcome with the applications and folders found again. The main window opened after that setup is the same window with the same views, so what the main window places once it is in a window, the toolbar inset and the hidden title bar background over the inspector, is placed again each time the window is shown; without it the main column's title bar background covered the top of the inspector.
+
 The main scene's launch behavior is suppressed while setup is due, and the setup scene's is presented; `defaultLaunchBehavior` needs macOS 15. A main window left open by an earlier run still comes back at launch, so the main window hands over to the setup window when it appears while setup is due. Both windows quit Nostalgia when closed, and the setup window only while setup is not over, which is asked as it closes: a view update arrives after the window is gone.
 
 The setup window was checked with a second bundle identifier and `CFFIXED_USER_HOME` set to an empty folder, which gives a first launch without touching the real settings or library. The home override alone is not enough, since the defaults still come from the real domain.
