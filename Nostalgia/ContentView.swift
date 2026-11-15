@@ -477,6 +477,8 @@ private final class LaunchKeyView: NSView {
                 fitTitlebarBackground()
                 holdToolbarGlass()
                 coverInspectorEdge()
+                fitListBackdrops()
+                holdGridPocket()
                 showRunningLight()
             }
         }
@@ -488,6 +490,8 @@ private final class LaunchKeyView: NSView {
     private var gridScrollObserver: NSObjectProtocol?
     private var gridScrolled = false
     private weak var edgeCover: NSView?
+    private var pocketHoldGeneration = 0
+    private var pocketHoldEnd: CFTimeInterval = 0
     var appliedClaim = 0
     var appliedColumnChanges = 0
     private var monitors: [Any] = []
@@ -554,6 +558,8 @@ private final class LaunchKeyView: NSView {
             self.reportInspectorWidth()
             self.hideMainTitlebarBackground()
             self.revealEdgeCover()
+            // The grid may join the window between the scheduled passes; each frame of the slide hides its pocket too.
+            if self.isGrid, CACurrentMediaTime() < self.pocketHoldEnd { self.setGridPocketHidden(true) }
         })
         widthRetryDeadline = CACurrentMediaTime() + 3
         widthChecks = 0
@@ -650,7 +656,7 @@ private final class LaunchKeyView: NSView {
 
     /// As the inspector slides out for the grid, the window server keeps drawing its top leading corner for a few frames:
     /// a grey block, the toolbar's height and about 42 points wide, stays where the inspector's edge was.
-    /// It sits under the title bar, so a block of the content's color in the title bar, behind the toolbar's groups,
+    /// It sits under the title bar, so a block of the content's material in the title bar, behind the toolbar's groups,
     /// covers it for that moment and then fades. The block shows only once the inspector's edge has slid past it,
     /// so it never hides the inspector itself.
     private func coverInspectorEdge() {
@@ -663,11 +669,12 @@ private final class LaunchKeyView: NSView {
               !inspector.isHidden
         else { return }
         let edge = inspector.convert(inspector.bounds, to: titlebar).minX
-        let cover = NSView(frame: NSRect(x: edge - 2, y: 0, width: 56, height: titlebar.bounds.height))
-        cover.wantsLayer = true
-        window.effectiveAppearance.performAsCurrentDrawingAppearance {
-            cover.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-        }
+        // The content's material, as the window shows it: in the dark appearance it is tinted by the desktop,
+        // which a fixed color does not follow. It blends behind the window, so it can't pick up the block it covers.
+        let cover = NSVisualEffectView(frame: NSRect(x: edge - 2, y: 0, width: 56, height: titlebar.bounds.height))
+        cover.material = .contentBackground
+        cover.blendingMode = .behindWindow
+        cover.state = .followsWindowActiveState
         cover.isHidden = true
         titlebar.addSubview(cover, positioned: .below, relativeTo: toolbar)
         edgeCover = cover
@@ -684,6 +691,52 @@ private final class LaunchKeyView: NSView {
                 cover.removeFromSuperview()
                 if self?.edgeCover === cover { self?.edgeCover = nil }
             })
+        }
+    }
+
+    /// Leaving the list, SwiftUI fades it out inside a translucent group. There, the list's own background and its
+    /// header's scroll pocket render lighter than the content in the dark appearance, so the toolbar's strip brightens
+    /// for the fade and the block over the inspector's edge shows against it. They are hidden while the list fades out,
+    /// where the window's own material shows the same, and shown again for the list.
+    private func fitListBackdrops() {
+        guard let scroll = findTable(in: window?.contentView)?.enclosingScrollView else { return }
+        for view in scroll.subviews {
+            let name = NSStringFromClass(type(of: view))
+            guard view is NSVisualEffectView || name.contains("NSScrollPocket") else { continue }
+            view.isHidden = isGrid
+        }
+    }
+
+    /// The grid fades in inside the same kind of translucent group, where its scroll pocket under the toolbar renders
+    /// lighter too. It is hidden until the switch is over.
+    private func holdGridPocket() {
+        guard isGrid else { return }
+        pocketHoldGeneration += 1
+        let generation = pocketHoldGeneration
+        pocketHoldEnd = CACurrentMediaTime() + 0.65
+        // The grid is in the window only after this update.
+        for delay in [0.0, 0.02, 0.05] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.pocketHoldGeneration == generation else { return }
+                self.setGridPocketHidden(true)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+            guard let self, self.pocketHoldGeneration == generation else { return }
+            self.setGridPocketHidden(false)
+        }
+    }
+
+    private func setGridPocketHidden(_ hidden: Bool) {
+        guard let window,
+              let scroll = firstScrollView(in: window.contentView, where: {
+                  NSStringFromClass(type(of: $0)).contains("HostingScrollView")
+                      && $0.convert($0.bounds, to: nil).minX < 1
+                      && $0.bounds.width > window.frame.width / 2
+              })
+        else { return }
+        for view in scroll.subviews where NSStringFromClass(type(of: view)).contains("NSScrollPocket") {
+            view.isHidden = hidden
         }
     }
 
