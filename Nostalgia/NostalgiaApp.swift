@@ -7,12 +7,10 @@ struct NostalgiaApp: App {
     var body: some Scene {
         // One window: Window, unlike WindowGroup, offers no New Window, and closing it quits Nostalgia.
         Window("Nostalgia", id: "main") {
-            NavigationStack {
-                ContentView(model: library)
-            }
-            .background(QuitOnClose())
+            MainWindow(library: library)
         }
         .defaultSize(width: 1039, height: 655)
+        .defaultLaunchBehavior(library.needsSetup ? .suppressed : .presented)
         .commands {
             CommandGroup(replacing: .newItem) {}
             // The standard panel adds the build in parentheses after the version. An empty build leaves it out.
@@ -39,15 +37,65 @@ struct NostalgiaApp: App {
             }
         }
 
+        // The first launch opens this window in place of the main one; see docs/adr/0013-setup.md.
+        Window("Welcome to Nostalgia", id: "setup") {
+            SetupWindow(library: library)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .windowBackgroundDragBehavior(.enabled)
+        .defaultLaunchBehavior(library.needsSetup ? .presented : .suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
         Settings {
             SettingsView(model: library)
         }
     }
 }
 
-/// Quits Nostalgia when its window closes, even while Settings is open.
+/// The main window. One left open by an earlier run comes back at launch whatever the launch behavior says,
+/// so while setup is due it gives way to the setup window.
+private struct MainWindow: View {
+    var library: LibraryModel
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        NavigationStack {
+            ContentView(model: library)
+        }
+        .background(QuitOnClose { !library.needsSetup })
+        .onAppear {
+            guard library.needsSetup else { return }
+            openWindow(id: "setup")
+            dismissWindow(id: "main")
+        }
+    }
+}
+
+/// The setup window. It closes by itself if it comes back once setup is over.
+private struct SetupWindow: View {
+    var library: LibraryModel
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        SetupView(model: library)
+            .background(QuitOnClose { library.needsSetup })
+            .onAppear {
+                if !library.needsSetup { dismissWindow(id: "setup") }
+            }
+    }
+}
+
+/// Quits Nostalgia when its window closes, even while Settings is open. The setup window quits only while setup
+/// is not over: finishing or skipping it closes it too. `isActive` is asked as the window closes, since a view update
+/// would come after it.
 private struct QuitOnClose: NSViewRepresentable {
+    var isActive: @MainActor () -> Bool
+
     final class Watcher: NSView {
+        var isActive: @MainActor () -> Bool = { true }
         private var observer: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
@@ -59,12 +107,14 @@ private struct QuitOnClose: NSViewRepresentable {
                 forName: NSWindow.willCloseNotification,
                 object: window,
                 queue: .main
-            ) { _ in
-                MainActor.assumeIsolated { NSApp.terminate(nil) }
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if self?.isActive() ?? true { NSApp.terminate(nil) }
+                }
             }
         }
     }
 
     func makeNSView(context: Context) -> Watcher { Watcher() }
-    func updateNSView(_ view: Watcher, context: Context) {}
+    func updateNSView(_ view: Watcher, context: Context) { view.isActive = isActive }
 }

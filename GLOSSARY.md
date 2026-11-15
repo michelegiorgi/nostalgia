@@ -32,6 +32,10 @@ _Avoid_: ROM, disc
 The set of games Nostalgia found in the emulators' folders, as the last sync or rebuild left it, with the user's edits.
 _Avoid_: catalog, collection
 
+**Setup**:
+The window of a first launch, which walks through the emulators step by step before the main window opens.
+_Avoid_: wizard, onboarding
+
 **Sync**:
 Adding the games found in the folders since the last sync and dropping the ones whose file is gone, leaving every other game as it is.
 _Avoid_: rescan, refresh

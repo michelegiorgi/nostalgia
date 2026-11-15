@@ -26,6 +26,9 @@ final class LibraryModel {
     var launchDisplay: LaunchDisplay
     var focusSearch: () -> Void = {}
     private(set) var isRunning = false
+    /// True on a first launch, until the setup window is finished or skipped. The settings are then what was found
+    /// on this Mac, and nothing is saved or scanned yet.
+    private(set) var needsSetup = false
 
     private var scanGeneration = UUID()
     private var running: LaunchedEmulator?
@@ -50,7 +53,7 @@ final class LibraryModel {
             if found { persist() }
         } else {
             settings = ConfigImport.load()
-            persist()
+            needsSetup = true
         }
         terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
@@ -66,9 +69,22 @@ final class LibraryModel {
         }
         if let stored = LibraryStore.load() {
             games = stored
-        } else {
+        } else if !needsSetup {
             rebuild()
         }
+    }
+
+    /// Ends the setup window with what it holds. Only the emulators whose step was passed are turned on and keep
+    /// their folders; the others are off, as they would be from Settings.
+    func finishSetup(_ draft: LibrarySettings, configured: Set<Emulator>) {
+        guard needsSetup else { return }
+        var result = draft
+        result.folders = draft.folders.filter { configured.contains($0.emulator) }
+        result.disabledEmulators = Set(Emulator.allCases).subtracting(configured)
+        settings = result
+        needsSetup = false
+        persist()
+        sync()
     }
 
     isolated deinit {
@@ -567,6 +583,8 @@ final class LibraryModel {
     }
 
     private func persist() {
+        // Nothing is saved before setup ends, so quitting in the middle of it shows it again.
+        guard !needsSetup else { return }
         guard let data = try? JSONEncoder().encode(settings) else { return }
         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
     }

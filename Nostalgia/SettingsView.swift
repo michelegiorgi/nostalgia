@@ -156,14 +156,15 @@ private struct UnifiedSettingsToolbar: NSViewRepresentable {
 
 /// The application's own icon, the emulator's logo from the asset catalog for a command-line emulator,
 /// or the generic application icon for an application that isn't found.
-private struct EmulatorIcon: View {
+struct EmulatorIcon: View {
     var emulator: Emulator
     var path: String?
+    var size: CGFloat = 16
 
     var body: some View {
         Image(nsImage: icon)
             .resizable()
-            .frame(width: 16, height: 16)
+            .frame(width: size, height: size)
     }
 
     private var icon: NSImage {

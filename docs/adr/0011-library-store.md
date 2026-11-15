@@ -11,7 +11,7 @@ Settings has two buttons under General, each with a line of text under it saying
 - **Sync Library** scans the folders, adds the games that are not in the library yet, and looks up the details and cover of those games only. It removes the games whose file is gone, deleted, renamed, or moved out of the folders. Every other game is left as it is, edits included. The game is its path, so a renamed file is a new game. The Library menu's Sync Library, ⌘R, and the sync button in Settings run it too. The sync button in an emulator's Settings pane, adding or removing a folder, and an emulator's Reread Folders scan only that emulator's folders, and the other emulators' games stay as they are.
 - **Rebuild Library…** asks first, then scans the folders and looks up every game from the start. The user's edits are lost; that is what Rebuild is for. Covers the user chose are deleted with them. Last Played stays.
 
-The first launch, with no library file, runs a rebuild. Last Played, which used to live in the app's defaults, is read from there when a game enters the library.
+A launch with no library file runs a rebuild; on the first launch that waits for setup to end, see [0013](0013-setup.md). Last Played, which used to live in the app's defaults, is read from there when a game enters the library.
 
 While either runs, the status bar says Scanning…, then Looking up details…, then Finding covers… with a count. The details come from the local sources and the cached snapshot first, then from the network, as in [0005](0005-covers.md). The covers are found four at a time, since each Libretro image is its own request, and the file of each one is written to the library. Sync and Rebuild are disabled while one is running.
 
