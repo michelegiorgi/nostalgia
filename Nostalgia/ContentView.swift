@@ -583,6 +583,8 @@ private final class LaunchKeyView: NSView {
         let side = RunningLightView.side
         let center = CGPoint(x: control.bounds.width * 3 / 4, y: control.bounds.midY)
         runningLight.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        // The halo stops a point short of Play's nearest edge, which here is its trailing edge or its top and bottom.
+        runningLight.haloRadius = max(RunningLightView.side / 2, min(control.bounds.width / 4, control.bounds.height / 2) - 1)
         runningLight.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
         if runningLight.superview !== control {
             control.addSubview(runningLight)
