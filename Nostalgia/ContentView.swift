@@ -483,7 +483,9 @@ private final class LaunchKeyView: NSView {
     private weak var heldGlassLayer: CALayer?
     private var savedGlassActions: [String: any CAAction]?
     private var glassHoldGeneration = 0
-    private var hiddenTitlebarBackgrounds: [NSView] = []
+    private weak var observedGridClip: NSClipView?
+    private var gridScrollObserver: NSObjectProtocol?
+    private var gridScrolled = false
     var appliedClaim = 0
     var appliedColumnChanges = 0
     private var monitors: [Any] = []
@@ -497,6 +499,8 @@ private final class LaunchKeyView: NSView {
     private var widthCheckPending = false
     private var widthChecks = 0
     private var trailingRoom: CGFloat?
+    /// How much wider the inset is than the inspector's share, so search ends as far from the inspector as from the layout switch.
+    private var searchGapExtra: CGFloat = 0
     /// The inspector's width when shown, kept while it slides in or out.
     private var openInspectorWidth: CGFloat = 0
     private var layoutSwitchEnd: CFTimeInterval = 0
@@ -551,6 +555,7 @@ private final class LaunchKeyView: NSView {
         widthRetryDeadline = CACurrentMediaTime() + 3
         widthChecks = 0
         reportInspectorWidth()
+        fitTitlebarBackground()
         showRunningLight()
     }
 
@@ -591,9 +596,8 @@ private final class LaunchKeyView: NSView {
         }
     }
 
-    /// The grid's scroll view gives the main column a title bar background as wide as the window.
-    /// Back in the list, AppKit keeps it full width and in front of the inspector's glass, so it is hidden there.
-    /// At launch in the list that background is empty, so hiding it changes nothing on screen.
+    /// The main column's title bar background is as wide as the window and sits in front of the inspector's glass,
+    /// so it is hidden in the list. In the grid it carries the frosted edge, shown once the grid has scrolled from the top.
     private func fitTitlebarBackground() {
         hideMainTitlebarBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
@@ -642,18 +646,72 @@ private final class LaunchKeyView: NSView {
     }
 
     private func hideMainTitlebarBackground() {
-        guard let window else { return }
-        if isGrid {
-            hiddenTitlebarBackgrounds.forEach { $0.isHidden = false }
-            hiddenTitlebarBackgrounds.removeAll()
-            return
+        guard let window, let split = widestVerticalSplit(in: window.contentView) else { return }
+        var backgrounds = split.subviews
+        // Since macOS 27.2 the background sits in the title bar container instead of the split view.
+        if let frame = window.contentView?.superview,
+           let container = firstSubview(named: "NSTitlebarContainerView", in: frame) {
+            backgrounds += container.subviews
         }
-        guard let split = widestVerticalSplit(in: window.contentView) else { return }
-        for view in split.subviews
-        where NSStringFromClass(type(of: view)) == "NSTitlebarBackgroundView" && view.frame.minX < 1 && !view.isHidden {
-            view.isHidden = true
-            hiddenTitlebarBackgrounds.append(view)
+        backgrounds = backgrounds.filter {
+            NSStringFromClass(type(of: $0)) == "NSTitlebarBackgroundView" && $0.convert($0.bounds, to: nil).minX < 1
         }
+        if isGrid { observeGridScroll() }
+        let shown = isGrid && gridScrolled
+        for view in backgrounds where view.isHidden == shown || view.alphaValue != (shown ? 1 : 0) {
+            if shown {
+                view.alphaValue = 0
+                view.isHidden = false
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.2
+                    view.animator().alphaValue = 1
+                }
+            } else {
+                view.isHidden = true
+                view.alphaValue = 0
+            }
+        }
+    }
+
+    /// The grid's scroll view, watched so the title bar background shows only once the grid has scrolled.
+    private func observeGridScroll() {
+        guard let window,
+              let scroll = firstScrollView(in: window.contentView, where: {
+                  NSStringFromClass(type(of: $0)).contains("HostingScrollView")
+                      && $0.convert($0.bounds, to: nil).minX < 1
+                      && $0.bounds.width > window.frame.width / 2
+              })
+        else { return }
+        let clip = scroll.contentView
+        guard clip !== observedGridClip else { return }
+        if let gridScrollObserver { NotificationCenter.default.removeObserver(gridScrollObserver) }
+        observedGridClip = clip
+        clip.postsBoundsChangedNotifications = true
+        gridScrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: clip,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateGridScrolled()
+        }
+        updateGridScrolled()
+    }
+
+    private func updateGridScrolled() {
+        guard let clip = observedGridClip, let scroll = clip.superview as? NSScrollView else { return }
+        let scrolled = clip.bounds.minY > -scroll.contentInsets.top + 0.5
+        guard scrolled != gridScrolled else { return }
+        gridScrolled = scrolled
+        hideMainTitlebarBackground()
+    }
+
+    private func firstScrollView(in view: NSView?, where match: (NSScrollView) -> Bool) -> NSScrollView? {
+        guard let view else { return nil }
+        if let scroll = view as? NSScrollView, match(scroll) { return scroll }
+        for subview in view.subviews {
+            if let found = firstScrollView(in: subview, where: match) { return found }
+        }
+        return nil
     }
 
     private func reportInspectorWidth() {
@@ -665,6 +723,7 @@ private final class LaunchKeyView: NSView {
         // whenever Play can't be measured.
         if let play = playAnchor(in: window) {
             trailingRoom = window.frame.width - play.convert(play.bounds, to: nil).minX
+            if let extra = searchGapExtra(in: window, play: play) { searchGapExtra = extra }
         }
         guard let trailingRoom else {
             retryInspectorWidth()
@@ -672,19 +731,43 @@ private final class LaunchKeyView: NSView {
         }
         // Once collapsed, the hidden inspector reports its full width again.
         let visible = inspector.isHidden ? 0 : inspector.frame.width
-        let open = max(0, openInspectorWidth - trailingRoom)
+        let open = max(0, openInspectorWidth - trailingRoom + searchGapExtra)
         let width: CGFloat
         if CACurrentMediaTime() < layoutSwitchEnd, openInspectorWidth > 0 {
             // While the inspector slides, the inset shrinks or grows in step with it, from start to end.
             width = open * min(1, visible / openInspectorWidth)
         } else {
             if !inspector.isHidden { openInspectorWidth = visible }
-            width = inspector.isHidden ? 0 : max(0, visible - trailingRoom)
+            width = inspector.isHidden ? 0 : max(0, visible - trailingRoom + searchGapExtra)
         }
         DispatchQueue.main.async { [weak self] in
             self?.onInspectorWidth(width)
         }
         checkInspectorWidth(width)
+    }
+
+    /// The toolbar leaves a narrower gap between search and the inset than between the layout switch and search.
+    /// The difference is what the inset grows by, measured from the glass groups before Play.
+    private func searchGapExtra(in window: NSWindow, play: NSView) -> CGFloat? {
+        guard let toolbar = firstSubview(named: "NSToolbarView", in: window.contentView?.superview ?? play) else { return nil }
+        let playMinX = play.convert(play.bounds, to: nil).minX
+        var platters: [CGRect] = []
+        var viewers: [CGRect] = []
+        func walk(_ view: NSView, inPlatter: Bool) {
+            let name = NSStringFromClass(type(of: view))
+            let frame = view.convert(view.bounds, to: nil)
+            if name == "NSToolbarPlatterView" { platters.append(frame) }
+            if name == "NSToolbarItemViewer", !inPlatter { viewers.append(frame) }
+            view.subviews.forEach { walk($0, inPlatter: inPlatter || name == "NSToolbarPlatterView") }
+        }
+        walk(toolbar, inPlatter: false)
+        let before = platters.filter { $0.maxX <= playMinX }.sorted { $0.maxX < $1.maxX }
+        guard before.count >= 2 else { return nil }
+        let search = before[before.count - 1]
+        let layoutSwitch = before[before.count - 2]
+        guard let inset = viewers.filter({ $0.minX >= search.maxX - 0.5 && $0.maxX <= playMinX + 0.5 }).min(by: { $0.minX < $1.minX })
+        else { return nil }
+        return max(0, (search.minX - layoutSwitch.maxX) - (inset.minX - search.maxX))
     }
 
     private func retryInspectorWidth() {
