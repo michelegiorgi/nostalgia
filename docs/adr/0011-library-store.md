@@ -27,4 +27,4 @@ The title, Year, Developer, Publisher, Genre, and the cover can be edited in the
 
 Look Up Again, after a value on hover, looks up that one field of that one game the way a rebuild would. The title goes back to the one the scan gives. The details and the cover are matched on the current title, so correcting a title can find a better match. A source with nothing for that field leaves it unknown.
 
-A cover the user chooses is copied into `Covers/Custom`, so it stays when the original moves, and is deleted when it is replaced or the library is rebuilt.
+A cover the user chooses is copied into `Covers/Custom`, so it stays when the original moves, and is deleted when it is replaced or the library is rebuilt. Reset Nostalgia… in Settings deletes the whole library folder with every setting; see [0012](0012-settings.md).

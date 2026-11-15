@@ -88,6 +88,37 @@ final class LibraryModel {
         sync()
     }
 
+    /// Deletes everything Nostalgia keeps, as on a first launch: the library with its edits and Last Played, the covers
+    /// and details it has found, and every setting. The settings become what this Mac has again, and setup is due.
+    /// The windows are closed and setup opened by the caller.
+    func resetEverything() {
+        scanGeneration = UUID()
+        isScanning = false
+        isLookingUpDetails = false
+        coverProgress = nil
+        refreshing = []
+        games = []
+        selection = []
+        query = ""
+        systemFilter = nil
+        launchError = nil
+        try? FileManager.default.removeItem(at: Self.supportFolder)
+        clearDefaults()
+        launchDisplay = LaunchDisplay(stored: nil)
+        settings = ConfigImport.load()
+        needsSetup = true
+    }
+
+    /// Every value in the app's defaults, the window's place and the list's columns included.
+    func clearDefaults() {
+        guard let domain = Bundle.main.bundleIdentifier else { return }
+        UserDefaults.standard.removePersistentDomain(forName: domain)
+    }
+
+    private static var supportFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Nostalgia")
+    }
+
     isolated deinit {
         if let terminationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(terminationObserver)

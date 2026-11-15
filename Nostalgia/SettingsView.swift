@@ -181,6 +181,10 @@ struct EmulatorIcon: View {
 private struct GeneralSettings: View {
     var model: LibraryModel
     @State private var isConfirmingRebuild = false
+    @State private var isConfirmingReset = false
+    @State private var window = WeakWindow()
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         Form {
@@ -228,9 +232,29 @@ private struct GeneralSettings: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Button(role: .destructive) {
+                        isConfirmingReset = true
+                    } label: {
+                        Text("Reset Nostalgia…")
+                            .foregroundStyle(.red)
+                    }
+                    .disabled(model.isRunning)
+                    Text("Deletes the library and every setting, and starts setup again. Your edits are lost.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
+        .background(WindowReader(window: window))
+        .confirmationDialog("Reset Nostalgia?", isPresented: $isConfirmingReset) {
+            Button("Reset Nostalgia", role: .destructive) {
+                reset()
+            }
+        } message: {
+            Text("The library, your edits, and every setting will be deleted, and setup will start as on a first launch.")
+        }
         .confirmationDialog("Rebuild the library?", isPresented: $isConfirmingRebuild) {
             Button("Rebuild Library", role: .destructive) {
                 model.rebuild()
@@ -238,6 +262,49 @@ private struct GeneralSettings: View {
         } message: {
             Text("Your edits to titles, details, and covers will be lost.")
         }
+    }
+}
+
+extension GeneralSettings {
+    /// Setup is due before the main window closes, so closing it doesn't quit Nostalgia. Closing the windows writes
+    /// their place to the defaults, so they are cleared again once the windows are gone, before setup opens.
+    private func reset() {
+        model.resetEverything()
+        dismissWindow(id: "main")
+        window.window?.close()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [model, openWindow] in
+            model.clearDefaults()
+            openWindow(id: "setup")
+        }
+    }
+}
+
+/// The Settings window, kept so Reset Nostalgia can close it.
+private final class WeakWindow {
+    weak var window: NSWindow?
+}
+
+private struct WindowReader: NSViewRepresentable {
+    var window: WeakWindow
+
+    final class Reader: NSView {
+        var target: WeakWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { target?.window = window }
+        }
+    }
+
+    func makeNSView(context: Context) -> Reader {
+        let reader = Reader()
+        reader.target = window
+        return reader
+    }
+
+    func updateNSView(_ view: Reader, context: Context) {
+        view.target = window
+        if let current = view.window { window.window = current }
     }
 }
 

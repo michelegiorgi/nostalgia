@@ -1,6 +1,6 @@
 # Setup
 
-The first launch opens a setup window in place of the main one, which would be empty. A first launch is one with no saved settings, so a Mac that already runs Nostalgia never sees it. Nothing is saved or scanned until setup ends: quitting or closing the window in the middle shows it again from the start next time.
+The first launch opens a setup window in place of the main one, which would be empty. A first launch is one with no saved settings, so a Mac that already runs Nostalgia never sees it, unless Reset Nostalgia… in Settings deletes them and opens setup again; see [0012](0012-settings.md). Nothing is saved or scanned until setup ends: quitting or closing the window in the middle shows it again from the start next time.
 
 The window is 720 by 680 points with no title bar, and every step sits in the middle of the room above the buttons, both ways. A step taller than that scrolls. The buttons sit side by side in the middle of the bottom edge: Back from the second step on, with `arrow.left` and ⌘[, and Continue, with `arrow.right` and Return, called Start Playing on the last step. Each is a round button 44 points wide with no label beside it; the name is its tooltip. The first design had only a small round arrow under the step, and no way back; labels beside the buttons, with Back and Continue at the two corners, were tried and dropped.
 
