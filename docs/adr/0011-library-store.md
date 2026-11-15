@@ -13,7 +13,11 @@ Settings has two buttons under General, each with a line of text under it saying
 
 A launch with no library file runs a rebuild; on the first launch that waits for setup to end, see [0013](0013-setup.md). Last Played, which used to live in the app's defaults, is read from there when a game enters the library.
 
-While either runs, the status bar says Scanning…, then Looking up details…, then Finding covers… with a count. The details come from the local sources and the cached snapshot first, then from the network, as in [0005](0005-covers.md). The covers are found four at a time, since each Libretro image is its own request, and the file of each one is written to the library. Sync and Rebuild are disabled while one is running.
+The details come from the local sources and the cached snapshots first, then from the network, as in [0005](0005-covers.md). The covers start right after the local details and are found while the network ones come in: a cover is matched on the title, and waiting for Wikidata left the first launch without a cover for minutes. Wikidata is asked for three systems at a time, since its query service takes only a few queries at once from one client. The covers are found four at a time, since each Libretro image is its own request, and the file of each one is written to the library. Sync and Rebuild are disabled while one is running.
+
+## Status bar
+
+The status bar under the list shows the number of games on the left and what Nostalgia is doing on the right: Playing and the game's title while a game runs, then Scanning folders…, Updating details and covers… with the covers found so far, Updating game details…, or Finding covers… with a count, and Ready when it is doing nothing. A game running comes first. The count used to share the left side with the activity, which hid it while the library updated.
 
 The Wikidata snapshots no longer refresh on their own every 30 days at launch. They are checked only when a sync, a rebuild, or Look Up Again needs them.
 

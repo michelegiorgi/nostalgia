@@ -73,9 +73,24 @@ enum GameDetailsLookup {
             }
         }
 
+        // Three systems at a time: Wikidata's query service takes only a few queries at once from one client,
+        // and each system asks five in a row.
+        var queue = Array(missing.keys)[...]
+        let indexes = await withTaskGroup(of: (GameSystem, TitleIndex?).self) { group in
+            func start() {
+                guard let system = queue.popFirst() else { return }
+                group.addTask { (system, await wikidataIndex(system, allowNetwork: allowNetwork)) }
+            }
+            for _ in 0..<3 { start() }
+            var indexes: [GameSystem: TitleIndex] = [:]
+            for await (system, index) in group {
+                if let index { indexes[system] = index }
+                if !Task.isCancelled { start() }
+            }
+            return indexes
+        }
         for (system, pending) in missing {
-            if Task.isCancelled { break }
-            guard let index = await wikidataIndex(system, allowNetwork: allowNetwork) else { continue }
+            guard let index = indexes[system] else { continue }
             for game in pending {
                 found[game.id]?.fill(from: index.details(for: game.title, system: system))
             }

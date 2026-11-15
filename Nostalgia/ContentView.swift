@@ -380,11 +380,14 @@ struct ContentView: View {
 
     private var statusBar: some View {
         HStack {
+            Text(model.countText)
+            Spacer(minLength: 16)
             Text(model.statusText)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer()
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
+        .font(.callout)
+        .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }

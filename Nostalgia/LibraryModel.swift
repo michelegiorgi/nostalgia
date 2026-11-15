@@ -15,8 +15,11 @@ final class LibraryModel {
     var systemFilter: GameSystem?
     var selection: Set<Game.ID> = []
     private(set) var isScanning = false
-    /// What a rebuild or a sync is doing after the scan, shown in the status bar.
-    private(set) var activity: String?
+    /// A rebuild or a sync after its scan: the details are being looked up, and how many covers are found so far.
+    private(set) var isLookingUpDetails = false
+    private(set) var coverProgress: CoverProgress?
+    /// The title of the game running, for the status bar.
+    private(set) var playingTitle: String?
     /// Counts the resets asked for in Settings. The window puts its layout, size, and list columns back to the defaults
     /// each time it changes.
     private(set) var viewResets = 0
@@ -112,11 +115,22 @@ final class LibraryModel {
         }
     }
 
-    var isUpdating: Bool { isScanning || activity != nil }
+    var isUpdating: Bool { isScanning || isLookingUpDetails || coverProgress != nil }
 
+    /// What Nostalgia is doing, on the trailing side of the status bar. A game running comes first.
     var statusText: String {
-        if isScanning { return "Scanning…" }
-        if let activity { return activity }
+        if isRunning { return playingTitle.map { "Playing \($0)" } ?? "Playing" }
+        if isScanning { return "Scanning folders…" }
+        switch (isLookingUpDetails, coverProgress) {
+        case (true, let covers?): return "Updating details and covers… \(covers.done) of \(covers.total)"
+        case (true, nil): return "Updating game details…"
+        case (false, let covers?): return "Finding covers… \(covers.done) of \(covers.total)"
+        case (false, nil): return "Ready"
+        }
+    }
+
+    /// How many games the list shows, on the leading side of the status bar.
+    var countText: String {
         let shown = filteredGames.count
         let total = visibleGames.count
         if shown == total {
@@ -143,7 +157,8 @@ final class LibraryModel {
         let generation = UUID()
         scanGeneration = generation
         isScanning = true
-        activity = nil
+        isLookingUpDetails = false
+        coverProgress = nil
         let known = Dictionary(games.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         Task {
             let scanned = await Task.detached(priority: .userInitiated) {
@@ -171,27 +186,35 @@ final class LibraryModel {
         }
     }
 
-    /// Fills in the details of `pending` from local sources and the cached snapshot first, then from the network,
-    /// then finds each cover.
+    /// Fills in the details of `pending` from the local sources and the cached snapshots, then finds the covers while
+    /// the details are looked up again on the network. A cover is matched on the title, so it does not wait for them.
     private func lookUp(_ pending: [Game], generation: UUID) async {
         guard !pending.isEmpty else { return }
-        activity = "Looking up details…"
+        isLookingUpDetails = true
+        coverProgress = CoverProgress(done: 0, total: pending.count)
+        await lookUpDetails(pending, generation: generation, allowNetwork: false)
+        guard scanGeneration == generation else { return }
+        async let covers: Void = findCovers(pending, generation: generation)
+        async let details: Void = lookUpDetails(pending, generation: generation, allowNetwork: true)
+        _ = await (covers, details)
+    }
+
+    private func lookUpDetails(_ pending: [Game], generation: UUID, allowNetwork: Bool) async {
         let duckStation = settings.appPath(for: .duckstation)
         let mameApp = settings.appPath(for: .mame)
-        for allowNetwork in [false, true] {
-            let found = await Task.detached(priority: .utility) {
-                await GameDetailsLookup.lookup(pending, duckStationApp: duckStation, mameApp: mameApp, allowNetwork: allowNetwork)
-            }.value
-            guard scanGeneration == generation else { return }
-            for index in games.indices {
-                if let details = found[games[index].id] { games[index].details = details }
-            }
+        let found = await Task.detached(priority: .utility) {
+            await GameDetailsLookup.lookup(pending, duckStationApp: duckStation, mameApp: mameApp, allowNetwork: allowNetwork)
+        }.value
+        guard scanGeneration == generation else { return }
+        for index in games.indices {
+            if let details = found[games[index].id] { games[index].details = details }
         }
         save()
+        if allowNetwork { isLookingUpDetails = false }
+    }
 
-        var done = 0
-        activity = "Finding covers… 0 of \(pending.count)"
-        // Four at a time: the images come from GitHub one request each.
+    /// Four at a time: the images come from GitHub one request each.
+    private func findCovers(_ pending: [Game], generation: UUID) async {
         var remaining = pending[...]
         while !remaining.isEmpty {
             let batch = remaining.prefix(4)
@@ -210,11 +233,10 @@ final class LibraryModel {
             for index in games.indices {
                 if let cover = covers[games[index].id] { games[index].cover = cover }
             }
-            done += batch.count
-            activity = "Finding covers… \(done) of \(pending.count)"
+            coverProgress?.done += batch.count
         }
         save()
-        activity = nil
+        coverProgress = nil
     }
 
     // MARK: - Editing
@@ -469,6 +491,7 @@ final class LibraryModel {
         let display = launchDisplay.resolved(screenCount: screens.count)
         let monitor = screens.first { $0.number == display.monitorNumber }
         isRunning = true
+        playingTitle = game.title
         stopAttempt += 1
         let attempt = stopAttempt
         launchAttempt = attempt
@@ -580,6 +603,7 @@ final class LibraryModel {
         running = nil
         runningProcess = nil
         isRunning = false
+        playingTitle = nil
     }
 
     private func persist() {
@@ -597,4 +621,10 @@ final class LibraryModel {
     private func countLabel(_ count: Int) -> String {
         count == 1 ? "1 game" : "\(count) games"
     }
+}
+
+/// How many of a sync's or a rebuild's covers have been looked for.
+struct CoverProgress: Equatable {
+    var done: Int
+    var total: Int
 }
