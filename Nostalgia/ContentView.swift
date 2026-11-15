@@ -731,6 +731,8 @@ private final class LaunchKeyView: NSView {
         }
         // Once collapsed, the hidden inspector reports its full width again.
         let visible = inspector.isHidden ? 0 : inspector.frame.width
+        // Opened in the grid, the inspector has not been shown yet, and that full width is the one it opens to.
+        if inspector.isHidden, openInspectorWidth == 0 { openInspectorWidth = inspector.frame.width }
         let open = max(0, openInspectorWidth - trailingRoom + searchGapExtra)
         let width: CGFloat
         if CACurrentMediaTime() < layoutSwitchEnd, openInspectorWidth > 0 {
