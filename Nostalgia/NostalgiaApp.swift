@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct NostalgiaApp: App {
     @State private var library = LibraryModel()
+    @State private var updater = Updater()
 
     var body: some Scene {
         // One window: Window, unlike WindowGroup, offers no New Window, and closing it quits Nostalgia.
@@ -18,6 +19,8 @@ struct NostalgiaApp: App {
                 Button("About Nostalgia") {
                     NSApp.orderFrontStandardAboutPanel(options: [.version: ""])
                 }
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
             }
             CommandMenu("Library") {
                 Button("Search") { library.focusSearch() }
@@ -49,7 +52,7 @@ struct NostalgiaApp: App {
         .commandsRemoved()
 
         Settings {
-            SettingsView(model: library)
+            SettingsView(model: library, updater: updater)
         }
     }
 }

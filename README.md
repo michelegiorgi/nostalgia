@@ -16,6 +16,7 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 - Keeps the library in a file of its own, so it opens at once. Sync Library adds new games and drops removed ones; Rebuild Library looks everything up again
 - Lets the title, details, and cover of a game be edited in the side column, or looked up again one at a time
 - Switches between the list and a grid of covers that fills the window
+- Updates itself from the GitHub releases
 
 ## Requirements
 
@@ -27,3 +28,5 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 Open `Nostalgia.xcodeproj` and run the Nostalgia scheme.
 
 The app is not sandboxed, because it reads the emulators' configuration and ROM folders.
+
+`Scripts/release.sh <version>` publishes a release that installed copies update to. It needs the Sparkle signing key in the login keychain.

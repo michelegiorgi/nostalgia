@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// opened are kept in a history that the back and forward buttons before the title walk through, as in Xcode's settings.
 struct SettingsView: View {
     @Bindable var model: LibraryModel
+    @Bindable var updater: Updater
 
     enum Pane: Hashable {
         case general
@@ -46,7 +47,7 @@ struct SettingsView: View {
             Group {
                 switch pane {
                 case .general:
-                    GeneralSettings(model: model)
+                    GeneralSettings(model: model, updater: updater)
                 case .emulator(let emulator):
                     EmulatorSettings(model: model, emulator: emulator)
                         .id(emulator)
@@ -180,6 +181,7 @@ struct EmulatorIcon: View {
 
 private struct GeneralSettings: View {
     var model: LibraryModel
+    @Bindable var updater: Updater
     @State private var isConfirmingRebuild = false
     @State private var isConfirmingReset = false
     @State private var window = WeakWindow()
@@ -209,6 +211,16 @@ private struct GeneralSettings: View {
                 Text("Turn on the emulators installed on your Mac.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+            }
+            Section("Updates") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("Check for updates automatically", isOn: $updater.checksAutomatically)
+                    Text("Looks for a new version of Nostalgia once a day.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
             }
             Section("Reset") {
                 VStack(alignment: .leading, spacing: 6) {
