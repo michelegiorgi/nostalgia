@@ -321,6 +321,8 @@ private struct EmulatorSettings: View {
 
     @State private var pickTarget: PickTarget?
     @State private var isPicking = false
+    @State private var version: EmulatorVersion?
+    @State private var isReadingVersion = true
 
     private static let appType = UTType("com.apple.application-bundle") ?? .application
 
@@ -328,6 +330,7 @@ private struct EmulatorSettings: View {
         Form {
             Section("Main") {
                 appRow
+                versionRow
             }
             Section("Folders") {
                 ForEach(emulator.systems) { system in
@@ -347,6 +350,11 @@ private struct EmulatorSettings: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: model.settings.appPath(for: emulator)) {
+            isReadingVersion = true
+            version = await EmulatorVersion.read(emulator, at: model.settings.appPath(for: emulator))
+            isReadingVersion = false
+        }
         // One importer for every choice. Two importers on the same view do not both present reliably.
         .fileImporter(isPresented: $isPicking, allowedContentTypes: allowedTypes) { result in
             guard let target = pickTarget, case .success(let url) = result else { return }
@@ -381,22 +389,64 @@ private struct EmulatorSettings: View {
     }
 
     private var appRow: some View {
-        LabeledContent(emulator.isCommandLine ? "Program" : "Application") {
-            HStack {
-                if let path = model.settings.appPath(for: emulator), !path.isEmpty {
-                    Text(path)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+        HStack {
+            rowLabel(emulator.isCommandLine ? "Program" : "Application")
+            if let path = model.settings.appPath(for: emulator), !path.isEmpty {
+                Text(path)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Not found")
+                    .foregroundStyle(.red)
+            }
+            Spacer(minLength: 8)
+            Button("Choose…") { pick(.app) }
+            Button("Default") { model.restoreDefaultApp(emulator) }
+        }
+    }
+
+    /// The installed version under the path, and on the trailing edge whether it matches the one Nostalgia was set up with.
+    private var versionRow: some View {
+        HStack {
+            rowLabel("Version")
+            if let version {
+                Text(version.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                versionStatus(version)
+            } else {
+                if !isReadingVersion {
+                    Text("Unknown")
                         .foregroundStyle(.secondary)
-                } else {
-                    Text("Not found")
-                        .foregroundStyle(.red)
                 }
                 Spacer(minLength: 8)
-                Button("Choose…") { pick(.app) }
-                Button("Default") { model.restoreDefaultApp(emulator) }
             }
         }
+    }
+
+    /// Green when the version matches; yellow, never red, when it is newer or older, since it may still work.
+    private func versionStatus(_ version: EmulatorVersion) -> some View {
+        let tested = emulator.testedVersion
+        let (title, symbol, color): (String, String, Color) = switch EmulatorVersion(tested).map(version.match) ?? .same {
+        case .same: ("Compatible", "checkmark.circle.fill", .green)
+        case .newer: ("Newer Version", "arrow.up.circle.fill", .yellow)
+        case .older: ("Outdated Version", "arrow.down.circle.fill", .yellow)
+        }
+        return HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .foregroundStyle(color)
+            Text(title)
+        }
+        .help("Nostalgia is set up for \(emulator.displayName) \(tested).")
+    }
+
+    /// One width for the labels of Main, so the path and the version start at the same place.
+    private func rowLabel(_ title: String) -> some View {
+        Text(title)
+            .frame(width: 90, alignment: .leading)
     }
 
     private func folderBlock(_ system: GameSystem) -> some View {
