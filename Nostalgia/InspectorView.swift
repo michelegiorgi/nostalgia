@@ -32,6 +32,9 @@ struct InspectorView: View {
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            } else if model.games.isEmpty {
+                // An empty library has nothing to select, so there is nothing to ask for.
+                Color.clear
             } else {
                 ContentUnavailableView(
                     "No game selected",

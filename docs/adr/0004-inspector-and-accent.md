@@ -1,6 +1,6 @@
 # Inspector and accent
 
-The selected game is summarized in a trailing inspector that runs the full height of the window, using the system glass. Switching that glass to the clear style only lightened it, and that change was reverted. Leave the glass on the system default.
+The selected game is summarized in a trailing inspector that runs the full height of the window, using the system glass. Switching that glass to the clear style only lightened it, and that change was reverted. Leave the glass on the system default. With no game selected it says No game selected, unless the library has no game yet: then it stays empty, since there is nothing to select.
 
 The inspector has no Play button; Play lives in the toolbar. Its two actions are small round icons after a value. Show in Finder is a small `magnifyingglass.circle.fill` right after the file name, in the secondary color, with Show in Finder as its tooltip, as in Safari's downloads list. A bordered button under the details took a row of its own and was removed. Emulator, on a last row of its own, names the application that starts the game and has `arrow.up.forward.circle.fill` after it, tooltip Open followed by the name. It opens the emulator alone, as a double click in the Finder would: no game, no arguments, and none of the display settings a launch writes. It does not turn Play into Stop and does not change Last Played.
 
