@@ -7,7 +7,8 @@ The window is 720 by 680 points with no title bar, and every step sits in the mi
 1. The app icon, the name, and one line.
 2. The emulators, as checkboxes in two columns with their systems, as in General. Those found in their usual place (`Emulator.defaultLocations`) are already selected.
 3. One step per selected emulator, in the order of Settings: its application or program with Choose…, and its systems' folders with Add Folder… and a remove button on each. Both are filled in as [0003](0003-library-import.md) reads them. Each is a box with its title above, as a group in a grouped form, 60% of the window wide and centered; inside it, text and buttons are aligned to the leading edge as usual. Everything centered, path over button, read badly with long paths.
-4. Setup Complete, and the arrow opens the main window.
+4. Choose an Appearance, the three choices of General. A choice shows on the window at once and is kept only when setup ends, as the rest is.
+5. Setup Complete, and the arrow opens the main window.
 
 Skip, at the top right, ends setup at any step. Ending it, by Skip or at the last step, turns on only the emulators whose step was passed with Continue and are still checked, and keeps only their folders. Going back keeps what was changed in the steps. The others are off, as from Settings, so Skip on the first step opens an empty library. Then the library is synced, which on an empty library is a rebuild.
 

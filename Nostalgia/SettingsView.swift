@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A sidebar with General, for the whole library and the emulators in use, and one pane per emulator in use. The panes
+/// A sidebar with General, Updates, and Reset, for the whole library, and one pane per emulator in use. The panes
 /// opened are kept in a history that the back and forward buttons before the title walk through, as in Xcode's settings.
 struct SettingsView: View {
     @Bindable var model: LibraryModel
@@ -10,11 +10,15 @@ struct SettingsView: View {
 
     enum Pane: Hashable {
         case general
+        case updates
+        case reset
         case emulator(Emulator)
 
         var title: String {
             switch self {
             case .general: "General"
+            case .updates: "Updates"
+            case .reset: "Reset"
             case .emulator(let emulator): emulator.displayName
             }
         }
@@ -28,16 +32,23 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { pane }, set: { open($0) })) {
-                Label("General", systemImage: "gearshape")
+                sidebarLabel("General", systemImage: "gearshape")
                     .tag(Pane.general)
-                Section("Emulators") {
-                    ForEach(enabledEmulators) { emulator in
-                        Label {
-                            Text(emulator.displayName)
-                        } icon: {
-                            EmulatorIcon(emulator: emulator, path: model.settings.appPath(for: emulator))
+                sidebarLabel("Updates", systemImage: "arrow.down.circle")
+                    .tag(Pane.updates)
+                sidebarLabel("Reset", systemImage: "arrow.counterclockwise")
+                    .tag(Pane.reset)
+                // With no emulator turned on, the section would be a heading over nothing.
+                if !enabledEmulators.isEmpty {
+                    Section("Emulators") {
+                        ForEach(enabledEmulators) { emulator in
+                            Label {
+                                Text(emulator.displayName)
+                            } icon: {
+                                EmulatorIcon(emulator: emulator, path: model.settings.appPath(for: emulator))
+                            }
+                            .tag(Pane.emulator(emulator))
                         }
-                        .tag(Pane.emulator(emulator))
                     }
                 }
             }
@@ -47,7 +58,11 @@ struct SettingsView: View {
             Group {
                 switch pane {
                 case .general:
-                    GeneralSettings(model: model, updater: updater)
+                    GeneralSettings(model: model)
+                case .updates:
+                    UpdateSettings(updater: updater)
+                case .reset:
+                    ResetSettings(model: model)
                 case .emulator(let emulator):
                     EmulatorSettings(model: model, emulator: emulator)
                         .id(emulator)
@@ -77,7 +92,7 @@ struct SettingsView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         switch pane {
-                        case .general: model.sync()
+                        case .general, .updates, .reset: model.sync()
                         case .emulator(let emulator): model.sync(emulator)
                         }
                     } label: {
@@ -93,10 +108,18 @@ struct SettingsView: View {
         .onChange(of: enabledEmulators) { dropTurnedOffPanes() }
     }
 
-    /// General syncs every emulator's folders; an emulator's pane syncs only its own.
+    private func sidebarLabel(_ title: String, systemImage: String) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            SidebarSymbol(name: systemImage)
+        }
+    }
+
+    /// General, Updates, and Reset sync every emulator's folders; an emulator's pane syncs only its own.
     private var syncTitle: String {
         switch pane {
-        case .general: "Sync Library"
+        case .general, .updates, .reset: "Sync Library"
         case .emulator(let emulator): "Sync \(emulator.displayName)"
         }
     }
@@ -125,6 +148,19 @@ struct SettingsView: View {
         guard let next, next != pane else { return }
         history = Array(history.prefix(position + 1)) + [next]
         position = history.count - 1
+    }
+}
+
+/// The sidebar tints a symbol gray while the window is inactive, so the symbols of the rows not selected flashed
+/// as Settings opened and became key. A color of its own keeps the symbol as it is: the accent color, and white on
+/// the selected row's accent background, as its text is.
+private struct SidebarSymbol: View {
+    var name: String
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        Image(systemName: name)
+            .foregroundStyle(prominence == .increased ? Color.white : Color.accentColor)
     }
 }
 
@@ -179,14 +215,9 @@ struct EmulatorIcon: View {
     }
 }
 
+/// The emulators to turn on, and the appearance.
 private struct GeneralSettings: View {
     var model: LibraryModel
-    @Bindable var updater: Updater
-    @State private var isConfirmingRebuild = false
-    @State private var isConfirmingReset = false
-    @State private var window = WeakWindow()
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         Form {
@@ -212,7 +243,35 @@ private struct GeneralSettings: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            Section("Updates") {
+            Section {
+                AppearancePicker(selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) }))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("Automatic follows the appearance of your Mac.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct UpdateSettings: View {
+    @Bindable var updater: Updater
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text("Nostalgia \(updater.currentVersion)")
+                    Spacer(minLength: 8)
+                    status
+                }
+            }
+            Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("Check for updates automatically", isOn: $updater.checksAutomatically)
                     Text("Looks for a new version of Nostalgia once a day.")
@@ -222,7 +281,47 @@ private struct GeneralSettings: View {
                 Button("Check for Updates…") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
             }
-            Section("Reset") {
+        }
+        .formStyle(.grouped)
+        .task { updater.probeForUpdates() }
+    }
+
+    /// A green check when this is the latest version, as an emulator's Compatible. Nothing when it is not known.
+    @ViewBuilder
+    private var status: some View {
+        switch updater.status {
+        case .unknown:
+            EmptyView()
+        case .checking:
+            ProgressView()
+                .controlSize(.small)
+        case .upToDate:
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("Latest Version")
+            }
+        case .available(let version):
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .foregroundStyle(.tint)
+                Text("Version \(version) Available")
+            }
+        }
+    }
+}
+
+private struct ResetSettings: View {
+    var model: LibraryModel
+    @State private var isConfirmingRebuild = false
+    @State private var isConfirmingReset = false
+    @State private var window = WeakWindow()
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        Form {
+            Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Button("Restore Default View") {
                         model.resetView()
@@ -277,7 +376,7 @@ private struct GeneralSettings: View {
     }
 }
 
-extension GeneralSettings {
+extension ResetSettings {
     /// Setup is due before the main window closes, so closing it doesn't quit Nostalgia. Closing the windows writes
     /// their place to the defaults, so they are cleared again once the windows are gone, before setup opens.
     private func reset() {

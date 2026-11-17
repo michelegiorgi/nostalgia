@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The window of a first launch: a welcome, the choice of emulators, one step per chosen emulator, and an end.
+/// The window of a first launch: a welcome, the choice of emulators, one step per chosen emulator, the appearance,
+/// and an end.
 /// Everything sits in the middle of the window but Skip, which ends setup with the emulators whose step was passed.
 struct SetupView: View {
     var model: LibraryModel
@@ -11,6 +12,7 @@ struct SetupView: View {
         case welcome
         case emulators
         case emulator(Emulator)
+        case appearance
         case done
     }
 
@@ -31,6 +33,8 @@ struct SetupView: View {
     @State private var selected: Set<Emulator>
     /// The emulators whose step was passed with the arrow.
     @State private var configured: Set<Emulator> = []
+    /// Shown on every window as soon as it is chosen, and kept only when setup ends.
+    @State private var appearance: Appearance
     @State private var pickTarget: PickTarget?
     @State private var isPicking = false
 
@@ -44,6 +48,7 @@ struct SetupView: View {
         let found = model.settings
         _draft = State(initialValue: found)
         _selected = State(initialValue: Set(Emulator.allCases.filter { found.appPath(for: $0) != nil }))
+        _appearance = State(initialValue: model.appearance)
     }
 
     var body: some View {
@@ -80,6 +85,7 @@ struct SetupView: View {
                 .padding(.trailing, 18)
         }
         .ignoresSafeArea()
+        .onChange(of: appearance) { appearance.apply() }
         // One importer for every choice. Two importers on the same view do not both present reliably.
         .fileImporter(isPresented: $isPicking, allowedContentTypes: allowedTypes) { result in
             guard let target = pickTarget, case .success(let url) = result else { return }
@@ -123,6 +129,10 @@ struct SetupView: View {
             .multilineTextAlignment(.leading)
             .frame(width: Self.boxWidth)
             .padding(.top, 20)
+        case .appearance:
+            heading("Choose an Appearance", "Automatic follows the appearance of your Mac.")
+            AppearancePicker(selection: $appearance)
+                .padding(.top, 28)
         case .done:
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 64))
@@ -268,11 +278,13 @@ struct SetupView: View {
         case .welcome:
             following = .emulators
         case .emulators:
-            following = queue.first.map(Step.emulator) ?? .done
+            following = queue.first.map(Step.emulator) ?? .appearance
         case .emulator(let emulator):
             configured.insert(emulator)
             let rest = queue.drop { $0 != emulator }.dropFirst()
-            following = rest.first.map(Step.emulator) ?? .done
+            following = rest.first.map(Step.emulator) ?? .appearance
+        case .appearance:
+            following = .done
         case .done:
             finish()
             return
@@ -291,8 +303,10 @@ struct SetupView: View {
         case .emulator(let emulator):
             let before = queue.prefix { $0 != emulator }
             previous = before.last.map(Step.emulator) ?? .emulators
-        case .done:
+        case .appearance:
             previous = queue.last.map(Step.emulator) ?? .emulators
+        case .done:
+            previous = .appearance
         }
         isGoingBack = true
         withAnimation(.easeInOut(duration: 0.3)) { step = previous }
@@ -301,7 +315,7 @@ struct SetupView: View {
     /// Ends setup with the emulators whose step was passed, and shows the main window.
     private func finish() {
         // An emulator passed and then unchecked on the way back is not kept.
-        model.finishSetup(draft, configured: configured.intersection(selected))
+        model.finishSetup(draft, configured: configured.intersection(selected), appearance: appearance)
         openWindow(id: "main")
         dismissWindow(id: "setup")
     }

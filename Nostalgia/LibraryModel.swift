@@ -6,6 +6,7 @@ import Observation
 final class LibraryModel {
     private static let defaultsKey = "nostalgia.librarySettings"
     private static let displayKey = "nostalgia.launchDisplay"
+    private static let appearanceKey = "nostalgia.appearance"
     /// Where Last Played was kept before the library had a file of its own. Read only when a game enters the library.
     private static let lastPlayedKey = "nostalgia.lastPlayed"
 
@@ -25,6 +26,7 @@ final class LibraryModel {
     private(set) var refreshing: Set<String> = []
     var launchError: String?
     var launchDisplay: LaunchDisplay
+    private(set) var appearance: Appearance
     var focusSearch: () -> Void = {}
     private(set) var isRunning = false
     /// True on a first launch, until the setup window is finished or skipped. The settings are then what was found
@@ -44,6 +46,9 @@ final class LibraryModel {
 
     init() {
         launchDisplay = LaunchDisplay(stored: UserDefaults.standard.string(forKey: Self.displayKey))
+        let storedAppearance = Appearance(stored: UserDefaults.standard.string(forKey: Self.appearanceKey))
+        appearance = storedAppearance
+        storedAppearance.apply()
         if var saved = Self.loadSaved() {
             // An emulator added after these settings were saved is found where it is usually installed.
             var found = false
@@ -80,8 +85,9 @@ final class LibraryModel {
 
     /// Ends the setup window with what it holds. Only the emulators whose step was passed are turned on and keep
     /// their folders; the others are off, as they would be from Settings.
-    func finishSetup(_ draft: LibrarySettings, configured: Set<Emulator>) {
+    func finishSetup(_ draft: LibrarySettings, configured: Set<Emulator>, appearance: Appearance) {
         guard needsSetup else { return }
+        setAppearance(appearance)
         var result = draft
         result.folders = draft.folders.filter { configured.contains($0.emulator) }
         result.disabledEmulators = Set(Emulator.allCases).subtracting(configured)
@@ -108,6 +114,8 @@ final class LibraryModel {
         try? FileManager.default.removeItem(at: Self.supportFolder)
         clearDefaults()
         launchDisplay = LaunchDisplay(stored: nil)
+        appearance = .automatic
+        appearance.apply()
         settings = ConfigImport.load()
         needsSetup = true
         setupRuns += 1
@@ -483,6 +491,12 @@ final class LibraryModel {
 
     private static func loadLastPlayed() -> [String: Date] {
         UserDefaults.standard.dictionary(forKey: lastPlayedKey) as? [String: Date] ?? [:]
+    }
+
+    func setAppearance(_ appearance: Appearance) {
+        self.appearance = appearance
+        appearance.apply()
+        UserDefaults.standard.set(appearance.rawValue, forKey: Self.appearanceKey)
     }
 
     func setLaunchDisplay(_ display: LaunchDisplay) {
