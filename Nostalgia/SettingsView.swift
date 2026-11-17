@@ -215,27 +215,52 @@ private struct UnifiedSettingsToolbar: NSViewRepresentable {
     }
 }
 
-/// The application's own icon, the emulator's logo from the asset catalog for a command-line emulator,
-/// or the generic application icon for an application that isn't found.
+/// The application's own icon, or the emulator's logo from the asset catalog for a command-line emulator.
+/// Until its application or program is set and found, a gray tile with a question mark.
 struct EmulatorIcon: View {
     var emulator: Emulator
     var path: String?
     var size: CGFloat = 16
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Image(nsImage: icon)
-            .resizable()
-            .frame(width: size, height: size)
+        if let icon {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: size, height: size)
+        } else {
+            placeholder
+        }
     }
 
-    private var icon: NSImage {
+    private var icon: NSImage? {
+        guard let path, !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return nil }
         if emulator.isCommandLine {
             return NSImage(named: "Emulator-\(emulator.rawValue)") ?? NSWorkspace.shared.icon(for: .unixExecutable)
         }
-        if let path, !path.isEmpty, FileManager.default.fileExists(atPath: path) {
-            return NSWorkspace.shared.icon(forFile: path)
-        }
-        return NSWorkspace.shared.icon(for: .applicationBundle)
+        return NSWorkspace.shared.icon(forFile: path)
+    }
+
+    /// On the macOS icon grid, as the logos are: the tile is about 80% of the icon, with rounded corners.
+    /// The quaternary fill read well in Dark but too dark in Light, with little contrast for the mark, so Light has
+    /// colors of its own: a pale tile and a darker mark.
+    private var placeholder: some View {
+        let isDark = colorScheme == .dark
+        return RoundedRectangle(cornerRadius: size * 0.18, style: .continuous)
+            .fill(isDark ? AnyShapeStyle(.quaternary) : AnyShapeStyle(Color(white: 0.97)))
+            .overlay {
+                if !isDark {
+                    RoundedRectangle(cornerRadius: size * 0.18, style: .continuous)
+                        .strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5)
+                }
+            }
+            .frame(width: size * 0.82, height: size * 0.82)
+            .overlay {
+                Image(systemName: "questionmark")
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(isDark ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(white: 0.45)))
+            }
+            .frame(width: size, height: size)
     }
 }
 
