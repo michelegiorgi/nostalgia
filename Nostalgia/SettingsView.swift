@@ -264,14 +264,12 @@ private struct UpdateSettings: View {
 
     var body: some View {
         Form {
-            Section {
+            Section("Status") {
                 HStack {
                     Text("Nostalgia \(updater.currentVersion)")
                     Spacer(minLength: 8)
                     status
                 }
-            }
-            Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("Check for updates automatically", isOn: $updater.checksAutomatically)
                     Text("Looks for a new version of Nostalgia once a day.")
@@ -321,7 +319,7 @@ private struct ResetSettings: View {
 
     var body: some View {
         Form {
-            Section {
+            Section("Actions") {
                 VStack(alignment: .leading, spacing: 6) {
                     Button("Restore Default View") {
                         model.resetView()
