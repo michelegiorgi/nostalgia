@@ -25,6 +25,8 @@ struct ContentView: View {
     @State private var columns = ListColumns.load()
     @State private var columnChanges = 0
     @State private var listClaim = 0
+    /// Counts the times the list is asked to bring the selected game to its middle.
+    @State private var listCenter = 0
     @State private var searchOwnsFocus = false
     @State private var inset = InsetWidth()
     @State private var monitors = MonitorFrame.connected()
@@ -68,10 +70,12 @@ struct ContentView: View {
         .background {
             LaunchKeyMonitor(
                 listClaim: listClaim,
+                listCenter: listCenter,
                 columnChanges: columnChanges,
                 isRunning: model.isRunning,
                 searchOwnsFocus: searchOwnsFocus,
-                isGrid: layout == .grid
+                isGrid: layout == .grid,
+                selectedRow: displayed.firstIndex { model.selection.contains($0.id) }
             ) {
                 model.launchSelected()
             } onArrow: { arrow in
@@ -121,8 +125,15 @@ struct ContentView: View {
             monitors = MonitorFrame.connected()
         }
         .task(id: model.isScanning) {
-            guard !model.isScanning, model.selection.isEmpty, let first = displayed.first else { return }
-            model.selection = [first.id]
+            guard !model.isScanning, let first = displayed.first else { return }
+            if model.selection.isEmpty {
+                model.selection = [first.id]
+            } else if listCenter == 0 {
+                // The game selected at the last launch is back; the list opens with it in the middle.
+                listCenter += 1
+            } else {
+                return
+            }
             searchFocused = false
             listClaim += 1
         }
@@ -281,6 +292,7 @@ struct ContentView: View {
                     selection: $model.selection,
                     columnCount: $gridColumns,
                     finalWidth: windowWidth,
+                    isShown: layout == .grid,
                     canLaunch: !model.isRunning,
                     onLaunch: { model.launch(ids: $0) },
                     onReveal: { model.reveal(ids: $0) }
@@ -420,10 +432,12 @@ enum ArrowKey {
 
 private struct LaunchKeyMonitor: NSViewRepresentable {
     var listClaim: Int
+    var listCenter: Int
     var columnChanges: Int
     var isRunning: Bool
     var searchOwnsFocus: Bool
     var isGrid: Bool
+    var selectedRow: Int?
     var onLaunch: () -> Void
     var onArrow: (ArrowKey) -> Int?
     var onTableClick: () -> Void
@@ -448,10 +462,15 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.onInspectorWidth = onInspectorWidth
         nsView.isRunning = isRunning
         nsView.searchOwnsFocus = searchOwnsFocus
+        nsView.selectedRow = selectedRow
         nsView.isGrid = isGrid
         if nsView.appliedColumnChanges != columnChanges {
             nsView.appliedColumnChanges = columnChanges
             DispatchQueue.main.async { nsView.applyColumnRules() }
+        }
+        if nsView.appliedCenter != listCenter {
+            nsView.appliedCenter = listCenter
+            if !isGrid { nsView.centerSelectedRow() }
         }
         guard nsView.appliedClaim != listClaim else { return }
         nsView.appliedClaim = listClaim
@@ -470,6 +489,8 @@ private final class LaunchKeyView: NSView {
         didSet { if isRunning != oldValue { showRunningLight() } }
     }
     var searchOwnsFocus = false
+    /// The selected game's row in the list, taken from the library: a table just put back in the window takes its selection later.
+    var selectedRow: Int?
     var isGrid = false {
         didSet {
             if isGrid != oldValue {
@@ -480,6 +501,7 @@ private final class LaunchKeyView: NSView {
                 fitListBackdrops()
                 holdGridPocket()
                 showRunningLight()
+                if !isGrid { centerSelectedRow() }
             }
         }
     }
@@ -493,6 +515,7 @@ private final class LaunchKeyView: NSView {
     private var pocketHoldGeneration = 0
     private var pocketHoldEnd: CFTimeInterval = 0
     var appliedClaim = 0
+    var appliedCenter = 0
     var appliedColumnChanges = 0
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -970,6 +993,29 @@ private final class LaunchKeyView: NSView {
         if focusList() || claimAttempts >= 6 { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             self?.tryClaimListFocus()
+        }
+    }
+
+    /// Back from the grid, and at launch, the selected game sits in the middle of the list.
+    /// The table joins the window a few passes later, so it is tried again for up to a second.
+    func centerSelectedRow(attempt: Int = 0) {
+        guard let index = selectedRow else { return }
+        if let table = findTable(in: window?.contentView) as? NSTableView,
+           let scroll = table.enclosingScrollView, index < table.numberOfRows {
+            let clip = scroll.contentView
+            let insets = clip.contentInsets
+            let visible = clip.bounds.height - insets.top - insets.bottom
+            let row = table.rect(ofRow: index)
+            let lowest = -insets.top
+            let highest = max(lowest, table.frame.height - clip.bounds.height + insets.bottom)
+            let y = min(max(row.midY - visible / 2 - insets.top, lowest), highest)
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+            scroll.reflectScrolledClipView(clip)
+            return
+        }
+        guard attempt < 20 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.centerSelectedRow(attempt: attempt + 1)
         }
     }
 

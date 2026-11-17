@@ -14,7 +14,14 @@ final class LibraryModel {
     private(set) var settings: LibrarySettings
     var query = ""
     var systemFilter: GameSystem?
-    var selection: Set<Game.ID> = []
+    var selection: Set<Game.ID> = [] {
+        didSet {
+            guard selection.count == 1, let id = selection.first, id != oldValue.first else { return }
+            UserDefaults.standard.set(id, forKey: Self.selectedGameKey)
+        }
+    }
+    /// The last game selected on its own, selected again at the next launch.
+    private static let selectedGameKey = "nostalgia.selectedGame"
     private(set) var isScanning = false
     /// A rebuild or a sync after its scan: the details are being looked up, and how many covers are found so far.
     private(set) var isLookingUpDetails = false
@@ -78,6 +85,9 @@ final class LibraryModel {
         }
         if let stored = LibraryStore.load() {
             games = stored
+            if let id = UserDefaults.standard.string(forKey: Self.selectedGameKey), stored.contains(where: { $0.id == id }) {
+                selection = [id]
+            }
         } else if !needsSetup {
             rebuild()
         }

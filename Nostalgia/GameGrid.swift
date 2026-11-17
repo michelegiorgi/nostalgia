@@ -9,9 +9,35 @@ struct GameGrid: View {
     /// The width the grid has with the inspector hidden. Columns are counted from it, not from the current width,
     /// so the count stays put while the inspector slides and the cards only widen or narrow.
     var finalWidth: CGFloat
+    /// False while the grid fades out after a switch to the list.
+    var isShown: Bool
     var canLaunch: Bool
     var onLaunch: (Set<Game.ID>) -> Void
     var onReveal: (Set<Game.ID>) -> Void
+
+    /// The game the grid opens on, centered. Set before the grid's first layout, so it appears already scrolled there.
+    @State private var scrolledID: Game.ID?
+
+    init(
+        games: [Game],
+        selection: Binding<Set<Game.ID>>,
+        columnCount: Binding<Int>,
+        finalWidth: CGFloat,
+        isShown: Bool,
+        canLaunch: Bool,
+        onLaunch: @escaping (Set<Game.ID>) -> Void,
+        onReveal: @escaping (Set<Game.ID>) -> Void
+    ) {
+        self.games = games
+        _selection = selection
+        _columnCount = columnCount
+        self.finalWidth = finalWidth
+        self.isShown = isShown
+        self.canLaunch = canLaunch
+        self.onLaunch = onLaunch
+        self.onReveal = onReveal
+        _scrolledID = State(initialValue: games.first { selection.wrappedValue.contains($0.id) }?.id)
+    }
 
     private let minimumCellWidth: CGFloat = 160
     private let spacing: CGFloat = 28
@@ -20,6 +46,10 @@ struct GameGrid: View {
     private var fittingColumns: Int {
         let available = finalWidth - horizontalPadding * 2 + spacing
         return max(1, Int(available / (minimumCellWidth + spacing)))
+    }
+
+    private func selectedID(in selection: Set<Game.ID>) -> Game.ID? {
+        games.first { selection.contains($0.id) }?.id
     }
 
     var body: some View {
@@ -46,15 +76,24 @@ struct GameGrid: View {
                             }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, 28)
             }
+            .scrollPosition(id: $scrolledID, anchor: .center)
             .onChange(of: columns, initial: true) { _, columns in
                 if columns != columnCount { columnCount = columns }
             }
             .onChange(of: selection) { _, selection in
-                guard let id = games.first(where: { selection.contains($0.id) })?.id else { return }
+                guard let id = selectedID(in: selection) else { return }
                 proxy.scrollTo(id)
+            }
+            .onChange(of: isShown) { _, isShown in
+                // Back to a grid still fading out, the selected game is centered again, without a visible scroll.
+                guard isShown, let id = selectedID(in: selection) else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo(id, anchor: .center) }
             }
         }
     }
