@@ -24,6 +24,9 @@ struct SettingsView: View {
         }
     }
 
+    /// The sidebar keeps one width. SwiftUI lets its edge be dragged past the maximum, so the split view item is held too.
+    static let sidebarWidth: CGFloat = 185
+
     @State private var history: [Pane] = [.general]
     @State private var position = 0
 
@@ -52,7 +55,8 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(190)
+            .navigationSplitViewColumnWidth(min: SettingsView.sidebarWidth, ideal: SettingsView.sidebarWidth,
+                                            max: SettingsView.sidebarWidth)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
@@ -166,7 +170,8 @@ private struct SidebarSymbol: View {
 
 /// The Settings scene draws its window with the preference toolbar style: a small centered title, and the toolbar
 /// items on a row under it. The unified style puts the back and forward pair and a large title on one row, as Xcode does.
-/// SwiftUI sets the style again when the panes change, so it is set on every update.
+/// SwiftUI sets the style again when the panes change, so it is set on every update. The sidebar's split view item
+/// gets one thickness here as well, since SwiftUI leaves its edge draggable.
 private struct UnifiedSettingsToolbar: NSViewRepresentable {
     var title: String
 
@@ -187,6 +192,25 @@ private struct UnifiedSettingsToolbar: NSViewRepresentable {
             guard let window else { return }
             if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
             if window.titleVisibility != .visible { window.titleVisibility = .visible }
+            if let contentView = window.contentView, let sidebar = Self.sidebarItem(in: contentView) {
+                let width = SettingsView.sidebarWidth
+                if sidebar.minimumThickness != width { sidebar.minimumThickness = width }
+                if sidebar.maximumThickness != width { sidebar.maximumThickness = width }
+                if sidebar.canCollapse { sidebar.canCollapse = false }
+            }
+        }
+
+        /// The first split view item of the split view controller under the window's content.
+        private static func sidebarItem(in view: NSView) -> NSSplitViewItem? {
+            if let splitView = view as? NSSplitView,
+               let controller = splitView.delegate as? NSSplitViewController,
+               let item = controller.splitViewItems.first {
+                return item
+            }
+            for subview in view.subviews {
+                if let item = sidebarItem(in: subview) { return item }
+            }
+            return nil
         }
     }
 }
@@ -350,6 +374,14 @@ private struct ResetSettings: View {
                     }
                     .disabled(model.isRunning)
                     Text("Deletes the library and every setting, and starts setup again. Your edits are lost.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section("Help") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Link("Report a Problem…", destination: URL(string: "https://github.com/michelegiorgi/nostalgia/issues")!)
+                    Text("If something doesn't work, open an issue on Nostalgia's GitHub repository.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
