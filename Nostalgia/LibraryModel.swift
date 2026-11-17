@@ -405,7 +405,7 @@ final class LibraryModel {
 
     /// Replaces the folders of one emulator's systems with the ones its configuration names, then syncs.
     /// The other emulators' folders and every application path stay as they are.
-    func rereadFolders(for emulator: Emulator) {
+    func restoreDefaultFolders(for emulator: Emulator) {
         let fresh = ConfigImport.load().folders.filter { $0.emulator == emulator }
         var folders: [SourceFolder] = []
         var placed = false

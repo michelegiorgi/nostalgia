@@ -8,11 +8,24 @@ struct Verify {
 }
 
 private func run() {
-let settings = ConfigImport.load()
+var settings = ConfigImport.load()
+var failed = false
+if let folder = settings.folders.first(where: { $0.path.contains("/OpenEmu/") && [.mupen64plus, .mesen, .blastem, .ymir].contains($0.emulator) }) {
+    fputs("imported an OpenEmu folder: \(folder.path)\n", stderr)
+    failed = true
+}
+// Mupen64Plus, Mesen, BlastEm, and Ymir name no game folder here; these are the ones added by hand on this machine.
+let handAdded = FileManager.default.homeDirectoryForCurrentUser
+    .appending(path: "Library/Application Support/OpenEmu/Game Library/roms")
+for (system, name) in [
+    (GameSystem.nintendo64, "Nintendo 64"), (.nes, "Nintendo (NES)"), (.snes, "Super Nintendo (SNES)"),
+    (.masterSystem, "Sega Master System"), (.megaDrive, "Sega Mega Drive"), (.saturn, "Sega Saturn"),
+] {
+    settings.folders.append(SourceFolder(system: system, path: handAdded.appending(path: name).path))
+}
 let games = Scanner.scan(folders: settings.folders)
 
 var counts: [String: Int] = [:]
-var failed = false
 for game in games {
     counts[game.system.rawValue, default: 0] += 1
     let ext = URL(fileURLWithPath: game.path).pathExtension.lowercased()
@@ -345,6 +358,18 @@ if oldGame?.emulator != .fbneo || oldFolder?.emulator != .fbneo {
 if let encoded = try? JSONEncoder().encode(mameGame),
    (try? JSONDecoder().decode(Game.self, from: encoded))?.emulator != .mame {
     fputs("mame game round trip\n", stderr)
+    failed = true
+}
+let tmp = FileManager.default.temporaryDirectory.path
+if ConfigImport.mesenGameFolder("\u{FEFF}{\"Preferences\": {\"OverrideGameFolder\": true, \"GameFolder\": \"\(tmp)\"}}") != PathList.normalize(tmp)
+    || ConfigImport.mesenGameFolder("{\"Preferences\": {\"OverrideGameFolder\": false, \"GameFolder\": \"\(tmp)\"}}") != nil {
+    fputs("mesen game folder\n", stderr)
+    failed = true
+}
+let homePath = FileManager.default.homeDirectoryForCurrentUser.path
+if ConfigImport.blastemInitialPath("ui {\n\tinitial_path $HOME\n}\n", home: homePath) != nil
+    || ConfigImport.blastemInitialPath("ui {\n\tinitial_path \(tmp)\n}\n", home: homePath) != PathList.normalize(tmp) {
+    fputs("blastem initial path\n", stderr)
     failed = true
 }
 if ConfigImport.mameRomPaths(showconfig: "rompath                   \"$HOME/does-not-exist;roms;/tmp\"\n") != [PathList.normalize("/tmp")] {

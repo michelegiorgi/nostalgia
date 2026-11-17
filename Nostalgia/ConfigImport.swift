@@ -37,6 +37,14 @@ enum Emulator: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The emulator's own configuration can name game folders. Mupen64Plus and Ymir have no such setting.
+    var keepsGameFolders: Bool {
+        switch self {
+        case .duckstation, .pcsx2, .flycast, .dolphin, .mesen, .blastem, .fbneo, .mame: true
+        case .mupen64plus, .ymir: false
+        }
+    }
+
     /// Nostalgia starts the emulator as its own child process instead of handing the game to `open`.
     /// Every command-line emulator runs this way, and so do Mesen and Ymir, applications whose bundle executable
     /// Nostalgia runs directly so that Stop and the exit status follow that process.
@@ -153,19 +161,6 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable, Sendable {
         case .saturn:
             // The cue names the data track and the audio tracks beside it, so those are not listed on their own.
             ["cue", "chd", "ccd", "mds"]
-        }
-    }
-
-    /// The folder OpenEmu kept the system's games in, for an emulator that keeps no game folder of its own.
-    var openEmuFolder: String? {
-        switch self {
-        case .nintendo64: "Nintendo 64"
-        case .nes: "Nintendo (NES)"
-        case .snes: "Super Nintendo (SNES)"
-        case .masterSystem: "Sega Master System"
-        case .megaDrive: "Sega Mega Drive"
-        case .saturn: "Sega Saturn"
-        case .playstation, .playstation2, .dreamcast, .gamecube, .wii, .arcade: nil
         }
     }
 }
@@ -383,15 +378,15 @@ enum ConfigImport {
             add(.arcade, paths: mameRomPaths(executable: mame), emulator: .mame)
         }
 
-        // Mupen64Plus, Mesen, BlastEm, and Ymir keep no game folder. Their games start in the folders OpenEmu used for them.
-        let openEmuRoms = home.appending(path: "Library/Application Support/OpenEmu/Game Library/roms")
-        for system in GameSystem.allCases {
-            guard let name = system.openEmuFolder else { continue }
-            let folder = openEmuRoms.appending(path: name)
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                add(system, paths: [folder.path])
+        // Mesen's game folder counts only when its own default is overridden. Mupen64Plus and Ymir keep no game folder.
+        if let text = read(home.appending(path: "Library/Application Support/Mesen2/settings.json")) {
+            let paths = mesenGameFolder(text).map { [$0] } ?? []
+            for system in [GameSystem.nes, .snes, .masterSystem] {
+                add(system, paths: paths, emulator: .mesen)
             }
+        }
+        if let text = read(home.appending(path: ".config/blastem/blastem.cfg")) {
+            add(.megaDrive, paths: blastemInitialPath(text, home: home.path).map { [$0] } ?? [], emulator: .blastem)
         }
 
         var appPaths: [String: String] = [:]
@@ -417,6 +412,42 @@ enum ConfigImport {
             }
             return PathList.normalize(path)
         }
+    }
+
+    /// Mesen's `Preferences.GameFolder`, when `OverrideGameFolder` is on and the folder exists.
+    /// The file starts with a byte order mark.
+    static func mesenGameFolder(_ text: String) -> String? {
+        let json = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        guard let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let preferences = root["Preferences"] as? [String: Any],
+              preferences["OverrideGameFolder"] as? Bool == true,
+              let path = preferences["GameFolder"] as? String
+        else { return nil }
+        return existingFolder(path)
+    }
+
+    /// BlastEm's `initial_path` in the `ui` block, where its ROM browser starts. The default `$HOME` is the whole home
+    /// folder, not a game folder, so it is left out, and so is `$EXEDIR`.
+    static func blastemInitialPath(_ text: String, home: String) -> String? {
+        guard let line = text.split(whereSeparator: \.isNewline)
+            .map({ $0.trimmingCharacters(in: .whitespaces) })
+            .first(where: { $0.hasPrefix("initial_path ") || $0.hasPrefix("initial_path\t") })
+        else { return nil }
+        var path = line.dropFirst("initial_path".count).trimmingCharacters(in: .whitespaces)
+        if path.contains("$EXEDIR") { return nil }
+        if path.hasPrefix("$HOME") { path = home + path.dropFirst("$HOME".count) }
+        guard let folder = existingFolder(path), folder != PathList.normalize(home) else { return nil }
+        return folder
+    }
+
+    private static func existingFolder(_ path: String) -> String? {
+        let expanded = (path as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: expanded, isDirectory: &isDirectory), isDirectory.boolValue else {
+            return nil
+        }
+        return PathList.normalize(expanded)
     }
 
     /// MAME's own `rompath`, as `-showconfig` resolves it from every mame.ini it reads. Paths are separated by

@@ -503,15 +503,18 @@ private struct EmulatorSettings: View {
                     folderBlock(system)
                 }
             }
-            Section("Reset") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Button("Reread Folders") {
-                        model.rereadFolders(for: emulator)
+            // An emulator that keeps no game folder has no default to restore.
+            if emulator.keepsGameFolders {
+                Section("Reset") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button("Restore Default Folders") {
+                            model.restoreDefaultFolders(for: emulator)
+                        }
+                        .disabled(model.isUpdating)
+                        Text("Replaces every folder above with the ROM folders set in \(emulator.displayName).")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
-                    .disabled(model.isUpdating)
-                    Text(rereadText)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -532,14 +535,6 @@ private struct EmulatorSettings: View {
                 model.addFolder(system: system, emulator: emulator, path: url.path)
             }
         }
-    }
-
-    /// Where Reread Folders reads from. An emulator that keeps no game folder gets OpenEmu's.
-    private var rereadText: String {
-        if emulator.systems.allSatisfy({ $0.openEmuFolder != nil }) {
-            return "Replaces these folders with OpenEmu's."
-        }
-        return "Replaces these folders with the ones in \(emulator.displayName)'s settings."
     }
 
     private var allowedTypes: [UTType] {

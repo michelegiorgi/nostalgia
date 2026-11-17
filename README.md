@@ -7,7 +7,7 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 ## What it does
 
 - Opens on a setup window the first time, with the emulators found on the Mac already chosen and their folders filled in
-- Reads each emulator's ROM folders from its own configuration. Nintendo 64, NES, SNES, Master System, Mega Drive, and Saturn start from OpenEmu's ROM folders, because Mupen64Plus, Mesen, BlastEm, and Ymir keep none
+- Reads each emulator's ROM folders from its own configuration. Mupen64Plus and Ymir keep none, so their folders start empty for you to add
 - Lists boot files only, so a `.cue` is indexed and the sibling `.bin` tracks are not
 - Launches the matching emulator in a window, or full screen on a chosen monitor. Play becomes Stop while that emulator is running, and Stop quits it. Another game does not start until it quits. Closing the emulator returns Play
 - Filters the list by system. Arcade holds the sets of FinalBurn Neo and of MAME, each from its own folders
