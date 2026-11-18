@@ -21,7 +21,22 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 ## Requirements
 
 - macOS 15 or later
-- The emulators installed, with their game folders already set. Mupen64Plus comes from Homebrew (`brew install mupen64plus`). FinalBurn Neo is built from source with a small local patch; the steps are in `docs/adr/0010-command-line-emulators.md`. BlastEm is built from source with a small local patch, using files from Homebrew's `blastem`; the steps are in the same document. MAME comes from Homebrew (`brew install mame`), already set up with its own pads. Mesen 2 and Ymir are the macOS releases from their GitHub pages, in `/Applications`
+- The emulators installed and set up on their own, with their game folders and pads already configured. Nostalgia is checked against these versions:
+
+| Emulator | Systems | Version |
+|---|---|---|
+| DuckStation | PlayStation | 0.1 |
+| PCSX2 | PlayStation 2 | 2.8 |
+| Flycast | Dreamcast | 2.7 |
+| Dolphin | GameCube, Wii | 2609 |
+| Mupen64Plus | Nintendo 64 | 2.6 |
+| FinalBurn Neo (SDL2 port) | Arcade | 1.0 |
+| MAME | Arcade | 0.289 |
+| Mesen 2 | NES, SNES, Master System | 2.1 |
+| BlastEm | Mega Drive | 1.0 |
+| Ymir | Saturn | 0.4 |
+
+- Full screen on a monitor other than the main one needs a FinalBurn Neo and a BlastEm built to read `SDL_VIDEO_WINDOW_POS`; stock builds open on the menu bar display
 
 ## Build
 
