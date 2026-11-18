@@ -1,6 +1,17 @@
 # Personal setup (out of scope)
 
-> **This is not part of Nostalgia.** It records how the emulators are installed, patched, and configured on one Mac, for one set of pads and one game library. Nostalgia does not depend on any of it, and the README and the ADRs do not describe it. What Nostalgia itself expects from each emulator is in [adr/0010-command-line-emulators.md](adr/0010-command-line-emulators.md).
+> **This is not part of Nostalgia.** This folder holds what one Mac needs to run its emulators: how they are installed, patched, and configured, and the tools used to map its pads. Nostalgia does not depend on any of it, and the README and the ADRs do not describe it. What Nostalgia itself expects from each emulator is in [docs/adr/0010-command-line-emulators.md](../docs/adr/0010-command-line-emulators.md).
+
+| File | What it is |
+|---|---|
+| `pads.c` | SDL probe for the pads: names, rest values, button indices, presses, rumble |
+| `gamepads.swift` | The same probe through Apple's GameController framework |
+| `blastem/window-at-sdl-video-window-pos.patch` | BlastEm patch that opens the window, and full screen, on the chosen monitor |
+| `blastem/start-audio-after-first-buffer.patch` | BlastEm patch that starts the sound with the game |
+| `fbneo/window-at-sdl-video-window-pos.patch` | FinalBurn Neo patch that opens the window, and full screen, on the chosen monitor |
+| `fbneo/cpu-speed-from-fbneo-ini.patch` | FinalBurn Neo patch that reads the emulated CPU speed from `fbneo.ini` |
+
+The patches are the local commits in `~/.local/src`, exported with `git format-patch`; apply them with `git am`.
 
 ## The machine
 
@@ -29,7 +40,7 @@ Emulators ship auto-config files written for older SDL numbering. Mupen64Plus ma
 
 Mapping the pads for a new emulator:
 
-1. Run `Scripts/pads.c` outside the sandbox, or `swift Scripts/gamepads.swift 30 -b` for an emulator that reads the pads through Apple's GameController framework. It prints the name, the rest values, and the index behind each button. `pads 20` logs presses with the joystick number of each pad, and `pads -r` sends three rumble pulses. Rest values that are not centred hold a button down in the game, and the game then sees no new press.
+1. Run `extra/pads.c` outside the sandbox, or `swift extra/gamepads.swift 30 -b` for an emulator that reads the pads through Apple's GameController framework. It prints the name, the rest values, and the index behind each button. `pads 20` logs presses with the joystick number of each pad, and `pads -r` sends three rumble pulses. Rest values that are not centred hold a button down in the game, and the game then sees no new press.
 2. Write the manual mapping, start a game, and read the emulator's log for the manual config and rumble. Rumble only shows in games that support it. Nintendo 64 games from before the Rumble Pak never ask for it.
 3. Launch it from a shell in the background, as Nostalgia does, and check the pads still answer.
 
@@ -53,7 +64,7 @@ ln -s ~/.local/src/FBNeo/fbneo ~/.local/bin/fbneo
 
 Run `make sdl2` from the top makefile, not `make -f makefile.sdl2`, which skips generating the driver list. On a fresh clone the first `-j` run can stop on `driverlist.h` because `src/dep/generated` did not exist yet; run it again. Run `fbneo -dat` again after an update.
 
-Two local commits sit on top. "Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set" patches `src/intf/video/sdl/vid_sdl2.cpp` so the window opens at that point and is not re-centred afterwards. "Read the emulated CPU speed from nCpuSpeedPercent in fbneo.ini" patches `src/burner/sdl/`: the SDL port has no way to set `nBurnCPUSpeedAdjust`, which the Windows build offers in its menu. `nCpuSpeedPercent` in `fbneo.ini` is the clock in percent, from 100 to 400, and 0 leaves each game as its board ran it. It is applied after the driver starts, since the driver resets it there, and never lowers a driver's own raise (a few Neo Geo sets start at 0x10a). It is set to 200 here: some games slow down in busy scenes on the real board, and FinalBurn Neo reproduces it; at twice the clock that slowdown goes, while the games still run at the board's frame rate. Update with `git pull --rebase` so the commits stay on top, then rebuild.
+Two local commits sit on top, saved here in `fbneo/`. "Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set" patches `src/intf/video/sdl/vid_sdl2.cpp` so the window opens at that point and is not re-centred afterwards. "Read the emulated CPU speed from nCpuSpeedPercent in fbneo.ini" patches `src/burner/sdl/`: the SDL port has no way to set `nBurnCPUSpeedAdjust`, which the Windows build offers in its menu. `nCpuSpeedPercent` in `fbneo.ini` is the clock in percent, from 100 to 400, and 0 leaves each game as its board ran it. It is applied after the driver starts, since the driver resets it there, and never lowers a driver's own raise (a few Neo Geo sets start at 0x10a). It is set to 200 here: some games slow down in busy scenes on the real board, and FinalBurn Neo reproduces it; at twice the clock that slowdown goes, while the games still run at the board's frame rate. Update with `git pull --rebase` so the commits stay on top, then rebuild.
 
 The ROM folder is `szAppRomPaths[0]` in `~/Library/Application Support/fbneo/config/fbneo.ini`, set to OpenEmu's `Game Library/roms/Arcade/`. FinalBurn Neo writes its defaults there the first time a game fails to load.
 
@@ -85,7 +96,7 @@ cp /opt/homebrew/Cellar/blastem/1.0.0/libexec/{menu.bin,tmss.md} .
 
 `menu.bin` and `tmss.md` need the vasm assembler to build, so they come from `brew install blastem`, which also brings `glew` and `sdl2-compat`. Leave out `HOST_ZLIB=1`: macOS has no `zlib.pc`, and the bundled zlib builds. BlastEm reads `default.cfg`, `rom.db`, the shaders, and `menu.bin` from the folder its executable runs from, so `~/.local/bin/blastem` is a two-line script that `exec`s the build, not a symbolic link; through a link it misses the shaders and the ROM database. The archive's checksum changed upstream after Homebrew recorded it; `.hg_archival.txt` names the `v1.0.0` tag's node, `2b2a182f4522`.
 
-The local commits, both in `render_sdl.c`:
+The local commits, both in `render_sdl.c` and saved here in `blastem/`:
 
 - "Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set" patches `window_setup`. Stock BlastEm always opens on the menu bar display.
 - "Start SDL audio once every source has a buffer" moves the start of the audio device from `render_audio_created` to `render_do_audio_ready`. Started when the sources are created, its first callback waited about a second on the emulator, and in full screen on a display other than the main one the sound stayed off until a pause with Esc, even though BlastEm was mixing it.
@@ -94,10 +105,8 @@ The config is `~/.config/blastem/blastem.cfg`, a copy of `default.cfg` with the 
 
 The `video` block has `vsync on` and the `audio` block `buffer 2048`, with `sync_source audio` left as it was. Without vsync, the Mega Drive's 59.92 frames a second on a 60 Hz monitor showed a small, regular stutter in scrolling. With it, the picture is smooth, but a 512-sample buffer runs dry while each frame waits for the monitor. `sync_source video` stuttered badly on the Sony PVM, and `audio_thread` left a black screen and a BlastEm that had to be force quit.
 
-some games were interleaved `.smd` files whose header BlastEm does not recognise, and opened black, titled UNKNOWN. They were converted once to `.md` in OpenEmu's folder, with the originals kept beside them as `.smd.bak`.
-
 ## Saturn with Ymir
 
-Ymir 0.4.1, the macOS release from GitHub, in `/Applications/Ymir.app`. Its profile is `~/Library/Application Support/StrikerX3/Ymir`. The BIOS files `mpr-17933.bin` and `sega_101.bin` are copied there into `roms/ipl` from OpenEmu's BIOS folder, and Ymir picks the one that matches the disc's region.
+Ymir 0.4.1, the macOS release from GitHub, in `/Applications/Ymir.app`. Its profile is `~/Library/Application Support/StrikerX3/Ymir`.
 
 Ymir's own default mapping is already the six-button layout above, with ZL and ZR as the Saturn's L and R. Port 2 is set to a Control Pad. Ymir drops a Home binding for its Exit hotkey when it saves `Ymir.toml`, so Home does nothing there.

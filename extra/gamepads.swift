@@ -1,7 +1,7 @@
 // Lists the pads Apple's GameController framework sees and logs each press, for emulators
-// that read pads through it instead of SDL (Mesen). Scripts/pads.c is the SDL probe.
+// that read pads through it instead of SDL (Mesen). extra/pads.c is the SDL probe.
 //
-//   swift Scripts/gamepads.swift [seconds] [-b]
+//   swift extra/gamepads.swift [seconds] [-b]
 //
 // Each line names the pad by its order in GCController.controllers() and the element by
 // its GCExtendedGamepad property. -b sets shouldMonitorBackgroundEvents, so presses arrive

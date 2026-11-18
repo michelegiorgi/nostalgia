@@ -1,0 +1,73 @@
+From c978630324989fc754fee55dce7934e43d2f95be Mon Sep 17 00:00:00 2001
+From: Michele Giorgi <io@michelegiorgi.com>
+Date: Sat, 7 Nov 2026 18:17:27 +0100
+Subject: [PATCH] Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set
+
+---
+ src/intf/video/sdl/vid_sdl2.cpp | 25 ++++++++++++++++++++-----
+ 1 file changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/src/intf/video/sdl/vid_sdl2.cpp b/src/intf/video/sdl/vid_sdl2.cpp
+index 80cab01..ed0258f 100644
+--- a/src/intf/video/sdl/vid_sdl2.cpp
++++ b/src/intf/video/sdl/vid_sdl2.cpp
+@@ -22,6 +22,15 @@ static bool bFlipped = false;
+ static SDL_Rect dstrect;
+ static char Windowtitle[512];
+ static int display_w = 400, display_h = 300;
++
++// SDL_VIDEO_WINDOW_POS="x,y" opens the window at that point instead of centred on the main
++// display, so -fullscreen fills the monitor the point is on. A launcher passes the top-left
++// corner of the monitor it wants.
++static bool WindowPosFromEnv(int* x, int* y)
++{
++	const char* pos = SDL_getenv("SDL_VIDEO_WINDOW_POS");
++	return pos != NULL && sscanf(pos, "%d,%d", x, y) == 2;
++}
+ Uint32 screenFlags;
+ 
+ extern UINT16 maxLinesMenu;	// sdl2_gui_ingame.cpp: number of lines to show in ingame menus
+@@ -121,7 +130,10 @@ void AdjustImageSize()
+ 		}
+ 		maxLinesMenu = display_h / 10 - 6;		// Get number of lines to show in ingame menus
+ 	}
+-	SDL_SetWindowPosition(sdlWindow, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
++	int envX, envY;
++	if (!WindowPosFromEnv(&envX, &envY)) {
++		SDL_SetWindowPosition(sdlWindow, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
++	}
+ 	dstrect.w = display_w;
+ 	dstrect.h = display_h;
+ }
+@@ -204,12 +216,15 @@ static int Init()
+ 	sr_switch_to_mode(display_w, display_h, rr, interlace, &srm);
+ #endif
+ 
++	int windowX = SDL_WINDOWPOS_CENTERED, windowY = SDL_WINDOWPOS_CENTERED;
++	WindowPosFromEnv(&windowX, &windowY);
++
+ 	if (nRotateGame)
+ 	{
+ 		sdlWindow = SDL_CreateWindow(
+ 			Windowtitle,
+-			SDL_WINDOWPOS_CENTERED,
+-			SDL_WINDOWPOS_CENTERED,
++			windowX,
++			windowY,
+ 			display_h,
+ 			display_w,
+ 			screenFlags
+@@ -219,8 +234,8 @@ static int Init()
+ 	{
+ 		sdlWindow = SDL_CreateWindow(
+ 			Windowtitle,
+-			SDL_WINDOWPOS_CENTERED,
+-			SDL_WINDOWPOS_CENTERED,
++			windowX,
++			windowY,
+ 			display_w,
+ 			display_h,
+ 			screenFlags
+-- 
+2.54.0 (Apple Git-157)
+

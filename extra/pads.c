@@ -1,6 +1,6 @@
 // Shows how SDL sees the pads, the same way an SDL emulator's input plugin will.
 //
-//   clang Scripts/pads.c -o /tmp/pads $(/opt/homebrew/bin/sdl2-config --cflags --libs)
+//   clang extra/pads.c -o /tmp/pads $(/opt/homebrew/bin/sdl2-config --cflags --libs)
 //   /tmp/pads        name, rest values, and the joystick index behind each gamepad button
 //   /tmp/pads 20     then logs presses for 20 seconds, with the joystick number of each pad
 //   /tmp/pads -r     sends three one-second rumble pulses to every pad

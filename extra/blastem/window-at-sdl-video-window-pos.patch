@@ -1,0 +1,31 @@
+From f8f17e1a034b5d95b180a640a90e58717a7b0871 Mon Sep 17 00:00:00 2001
+From: Michele Giorgi <michele@giorgi.io>
+Date: Mon, 9 Nov 2026 19:31:00 +0100
+Subject: [PATCH] Open the SDL2 window at SDL_VIDEO_WINDOW_POS when it is set
+
+---
+ render_sdl.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/render_sdl.c b/render_sdl.c
+index d756e50..12fb562 100755
+--- a/render_sdl.c
++++ b/render_sdl.c
+@@ -1408,7 +1408,13 @@ static void window_setup(void)
+ #endif
+ 	}
+ #endif
+-	main_window = SDL_CreateWindow(caption, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, main_width, main_height, flags);
++	//Open the window at SDL_VIDEO_WINDOW_POS when it is set, so fullscreen lands on that display
++	int window_x = SDL_WINDOWPOS_UNDEFINED, window_y = SDL_WINDOWPOS_UNDEFINED;
++	const char *window_pos = getenv("SDL_VIDEO_WINDOW_POS");
++	if (!window_pos || sscanf(window_pos, "%d,%d", &window_x, &window_y) != 2) {
++		window_x = window_y = SDL_WINDOWPOS_UNDEFINED;
++	}
++	main_window = SDL_CreateWindow(caption, window_x, window_y, main_width, main_height, flags);
+ 	if (!main_window) {
+ 		fatal_error("Unable to create SDL window: %s\n", SDL_GetError());
+ 	}
+-- 
+2.54.0 (Apple Git-157)
+

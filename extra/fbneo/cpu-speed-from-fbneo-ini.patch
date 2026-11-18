@@ -1,0 +1,79 @@
+From c3a52c5fcaf79660bc049d6bbf954090271c4946 Mon Sep 17 00:00:00 2001
+From: Michele Giorgi <io@michelegiorgi.com>
+Date: Sun, 15 Nov 2026 11:07:26 +0100
+Subject: [PATCH] Read the emulated CPU speed from nCpuSpeedPercent in
+ fbneo.ini
+
+---
+ src/burner/sdl/burner_sdl.h |  1 +
+ src/burner/sdl/config.cpp   |  3 +++
+ src/burner/sdl/main.cpp     | 13 ++++++++++++-
+ 3 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/src/burner/sdl/burner_sdl.h b/src/burner/sdl/burner_sdl.h
+index 8b64e10..f305dbc 100644
+--- a/src/burner/sdl/burner_sdl.h
++++ b/src/burner/sdl/burner_sdl.h
+@@ -44,6 +44,7 @@ extern TCHAR szAppBurnVer[16];
+ extern bool  bAppFullscreen;
+ extern bool bIntegerScale;
+ extern int  nWindowScale;
++extern int  nCpuSpeedPercent;
+ extern bool bAlwaysMenu;
+ extern int 	nGameSelect;
+ extern int 	nFilterSelect;
+diff --git a/src/burner/sdl/config.cpp b/src/burner/sdl/config.cpp
+index 8eaacc2..6352345 100644
+--- a/src/burner/sdl/config.cpp
++++ b/src/burner/sdl/config.cpp
+@@ -124,6 +124,7 @@ int ConfigAppLoad()
+ 		VAR(nInterpolation);
+ 		VAR(nFMInterpolation);
+ 		VAR(EnableHiscores);
++		VAR(nCpuSpeedPercent);
+ 		// Other
+ 		STR(szAppRomPaths[0]);
+ 		STR(szAppRomPaths[1]);
+@@ -238,6 +239,8 @@ int ConfigAppSave()
+ 	VAR(nFMInterpolation);
+ 	_ftprintf(f, _T("\n// If non-zero, enable high score saving support.\n"));
+ 	VAR(EnableHiscores);
++	_ftprintf(f, _T("\n// The emulated CPUs' clock in percent, 100 to 400. 0 leaves each game as the board ran it.\n"));
++	VAR(nCpuSpeedPercent);
+ 
+ 	fprintf(f, "\n// The paths to search for rom zips. (include trailing slash)\n");
+ 	STR(szAppRomPaths[0]);
+diff --git a/src/burner/sdl/main.cpp b/src/burner/sdl/main.cpp
+index d868917..1bf69ea 100644
+--- a/src/burner/sdl/main.cpp
++++ b/src/burner/sdl/main.cpp
+@@ -24,7 +24,9 @@ bool bAlwaysProcessKeyboardInput = 0;
+ int usemenu = 0, usejoy = 0, vsync = 1, dat = 0;
+ bool bSaveconfig = 1;
+ bool bIntegerScale = false;
+-int nWindowScale = 2;			// Default to 2 for compatibility with previous hard coded value.
++int nWindowScale = 2;
++int nCpuSpeedPercent = 0;		// nCpuSpeedPercent in fbneo.ini: the emulated CPUs' clock in percent, 0 leaves the driver's own
++			// Default to 2 for compatibility with previous hard coded value.
+ bool bAlwaysMenu = false;
+ int nGameSelect = 0;
+ int nFilterSelect = HARDWARE_PUBLIC_MASK;
+@@ -258,6 +260,15 @@ void DoGame(int gameToRun)
+ {
+ 	if (!DrvInit(gameToRun, 0))
+ 	{
++		// The driver sets its own speed while it starts, and a few Neo Geo sets raise it a little; never go below that.
++		if (nCpuSpeedPercent >= 100 && nCpuSpeedPercent <= 400)
++		{
++			INT32 adjust = nCpuSpeedPercent * 0x0100 / 100;
++			if (adjust > nBurnCPUSpeedAdjust)
++			{
++				nBurnCPUSpeedAdjust = adjust;
++			}
++		}
+ 		MediaInit();
+ 		display_set_controls();
+ 		RunMessageLoop();
+-- 
+2.54.0 (Apple Git-157)
+

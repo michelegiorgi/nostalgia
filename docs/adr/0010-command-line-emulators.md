@@ -2,7 +2,7 @@
 
 OpenEmu is not used. Each system it ran (Nintendo 64, then SNES, NES, Saturn, Neo Geo, and the rest) gets its own emulator, added to Nostalgia once it runs well on its own. Most of those emulators are command-line programs, so Nostalgia runs them itself as child processes (see [0002-launch-commands.md](0002-launch-commands.md)). Wrapping each one in a small `.app` only to call the executable was rejected as an extra app to build and keep. Mupen64Plus for Nintendo 64 was the first one, FinalBurn Neo for Arcade the second, and BlastEm for Mega Drive is another. MAME runs Arcade too, beside FinalBurn Neo, from folders of its own. Mesen, for NES, SNES, and Master System, and Ymir, for Saturn, are applications; Nostalgia still runs the executable in each bundle as a child process.
 
-How the emulators are installed, patched, configured, and mapped to pads on the author's Mac is in [../personal-setup.md](../personal-setup.md). It is outside Nostalgia, and this document only records what Nostalgia expects from each emulator.
+How the emulators are installed, patched, configured, and mapped to pads on the author's Mac is in [extra/README.md](../../extra/README.md). It is outside Nostalgia, and this document only records what Nostalgia expects from each emulator.
 
 ## Pads in a child process
 
@@ -49,12 +49,12 @@ Full screen is macOS's own and fills the monitor that holds the restored window,
 
 BlastEm 1.0 reads the pads through SDL, like Mupen64Plus and FinalBurn Neo. Genesis Plus GX was weighed and has no standalone macOS build; ares runs the Mega Drive too, but as a larger multi-system application. Full screen lands on the chosen monitor only in a build that reads `SDL_VIDEO_WINDOW_POS`; Homebrew's BlastEm always opens on the menu bar display. Its config is `~/.config/blastem/blastem.cfg`.
 
-BlastEm exits 0 on SIGTERM and does not write `-f` back; `-f` flips the `fullscreen` setting in the config, which is expected to be off, so it means full screen. Full screen is desktop full screen, at layer 0. BlastEm recognises an interleaved `.smd` only when byte 1 of its header is `03`; others open black, titled UNKNOWN, and have to be converted to `.md`.
+BlastEm exits 0 on SIGTERM and does not write `-f` back; `-f` flips the `fullscreen` setting in the config, which is expected to be off, so it means full screen. Full screen is desktop full screen, at layer 0. BlastEm recognises an interleaved `.smd` only when byte 1 of its header is `03`; others open black, titled UNKNOWN.
 
 ## Saturn with Ymir
 
 Ymir 0.4, the macOS release from GitHub, in `/Applications/Ymir.app`. It reads a `.cue` with an `.iso` or `.bin` data track and MP3 audio tracks as they are. MP3 tracks came in 0.4; Mednafen, the other accurate choice, reads none, and Yabause and Kronos are less accurate. Saturn lists `.cue`, `.chd`, `.ccd`, and `.mds`, so the tracks a cue names are not games of their own. Ymir keeps no game folder, so its folders start empty.
 
-Ymir always gets `-u`. Without it the first start asks where to keep the profile; with it the profile is `~/Library/Application Support/StrikerX3/Ymir`, where Ymir also looks for the BIOS. It reads the pads through SDL3, built into its executable, and takes `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` like the command-line emulators.
+Ymir always gets `-u`. Without it the first start asks where to keep the profile; with it the profile is `~/Library/Application Support/StrikerX3/Ymir`. It reads the pads through SDL3, built into its executable, and takes `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` like the command-line emulators.
 
 Ymir ignores SIGTERM and SIGINT and quits as an application, as Mesen does. `-f` turns `Video.FullScreen` on and is saved, so every launch writes `FullScreen` into `Ymir.toml`. Full screen goes to the display named in `Video.FullScreenDisplay`: its `Name`, which is the monitor's name, and its top-left corner as `X` and `Y`, in the same coordinates as `SDL_VIDEO_WINDOW_POS`.

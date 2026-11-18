@@ -1,0 +1,45 @@
+From b2666b682f816691d3ed695d2c820a0b0e09d548 Mon Sep 17 00:00:00 2001
+From: Michele Giorgi <io@michelegiorgi.com>
+Date: Tue, 17 Nov 2026 19:49:48 +0100
+Subject: [PATCH] Start SDL audio once every source has a buffer
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ render_sdl.c | 14 +++++---------
+ 1 file changed, 5 insertions(+), 9 deletions(-)
+
+diff --git a/render_sdl.c b/render_sdl.c
+index 12fb562..f92629b 100755
+--- a/render_sdl.c
++++ b/render_sdl.c
+@@ -228,15 +228,8 @@ void render_free_audio_opaque(void *opaque)
+ void render_audio_created(audio_source *source)
+ {
+ 	audio_active = 1;
+-	if (sync_src == SYNC_AUDIO) {
+-		//SDL_PauseAudio acquires the audio device lock, which is held while the callback runs
+-		//since our callback can itself be stuck waiting on the audio_ready condition variable
+-		//calling SDL_PauseAudio(0) again for audio sources after the first can deadlock
+-		//fortunately SDL_GetAudioStatus does not acquire the lock so is safe to call here
+-		if (SDL_GetAudioStatus() == SDL_AUDIO_PAUSED) {
+-			SDL_PauseAudio(0);
+-		}
+-	}
++	//with SYNC_AUDIO the device starts in render_do_audio_ready, once every source has a buffer;
++	//started here, its first callback waits on the emulator, and in full screen on a second display the sound stays off until a pause
+ 	if (current_system && sync_src == SYNC_AUDIO_THREAD) {
+ 		system_request_exit(current_system, 0);
+ 	}
+@@ -314,6 +307,9 @@ void render_do_audio_ready(audio_source *src)
+ 			all_ready = all_sources_ready();
+ 			SDL_CondSignal(audio_ready);
+ 		SDL_UnlockMutex(audio_mutex);
++		if (all_ready && audio_active && SDL_GetAudioStatus() == SDL_AUDIO_PAUSED) {
++			SDL_PauseAudio(0);
++		}
+ 		if (all_ready && audio_full_cb) {
+ 			audio_full_cb();
+ 		}
+-- 
+2.54.0 (Apple Git-157)
+
