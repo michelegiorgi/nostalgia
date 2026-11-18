@@ -189,6 +189,12 @@ if (n64Window.arguments + n64Full.arguments).contains(where: { pluginFlags.conta
     fputs("mupen64plus plugin flag would be saved into its config\n", stderr)
     failed = true
 }
+// A Nostalgia run from Xcode must not pass Metal validation or injected libraries on to an emulator.
+let debugged = ["HOME": "/Users/test", "MTL_DEBUG_LAYER": "1", "METAL_DEVICE_WRAPPER_TYPE": "1", "DYLD_INSERT_LIBRARIES": "/x.dylib"]
+if Launcher.emulatorEnvironment(debugged) != ["HOME": "/Users/test"] {
+    fputs("emulator environment: \(Launcher.emulatorEnvironment(debugged))\n", stderr)
+    failed = true
+}
 // FinalBurn Neo takes the set name, not the path, and finds it in its own ROM folders.
 let arcadeGame = Game(path: "/Games/Arcade/somegame.zip", title: "Some Game", system: .arcade)
 if Launcher.commandLine(for: arcadeGame, monitor: nil) != EmulatorCommand(arguments: ["-joy", "somegame"], environment: background) {

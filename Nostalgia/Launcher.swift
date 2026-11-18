@@ -268,6 +268,12 @@ enum Launcher {
         return CueSheet.primaryImage(forCue: game.path) ?? game.path
     }
 
+    /// Nostalgia's own environment without what a debugger adds to it. Run from Xcode, Nostalgia carries Metal API
+    /// validation and injected libraries, and an emulator that inherits them draws through Metal's slow debug device.
+    static func emulatorEnvironment(_ base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        base.filter { key, _ in !["MTL_", "METAL_", "DYLD_"].contains { key.hasPrefix($0) } }
+    }
+
     static func arguments(for game: Game, display: LaunchDisplay = .window) -> [String] {
         let path = bootPath(for: game)
         switch game.emulator {
@@ -406,6 +412,7 @@ enum Launcher {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         process.arguments = openArguments(appPath: appPath, game: game, display: resolved)
+        process.environment = emulatorEnvironment()
         let stderr = Pipe()
         process.standardError = stderr
         process.standardOutput = Pipe()
@@ -427,7 +434,7 @@ enum Launcher {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = command.arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(command.environment) { _, new in new }
+        process.environment = emulatorEnvironment().merging(command.environment) { _, new in new }
         process.standardInput = FileHandle.nullDevice
         let output = Pipe()
         process.standardOutput = output
