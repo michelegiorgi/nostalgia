@@ -25,16 +25,16 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 
 | Emulator | Systems | Version |
 |---|---|---|
-| DuckStation | PlayStation | 0.1 |
-| PCSX2 | PlayStation 2 | 2.8 |
+| DuckStation | PlayStation | 0.1-12640 |
+| PCSX2 | PlayStation 2 | 2.8.2 |
 | Flycast | Dreamcast | 2.7 |
-| Dolphin | GameCube, Wii | 2609 |
-| Mupen64Plus | Nintendo 64 | 2.6 |
-| FinalBurn Neo (SDL2 port) | Arcade | 1.0 |
+| Dolphin | GameCube, Wii | 2609b |
+| Mupen64Plus | Nintendo 64 | 2.6.0 |
+| FinalBurn Neo (SDL2 port) | Arcade | 1.0.0.03 |
 | MAME | Arcade | 0.289 |
-| Mesen 2 | NES, SNES, Master System | 2.1 |
-| BlastEm | Mega Drive | 1.0 |
-| Ymir | Saturn | 0.4 |
+| Mesen 2 | NES, SNES, Master System | 2.1.1 |
+| BlastEm | Mega Drive | 1.0.0 |
+| Ymir | Saturn | 0.4.1 |
 
 - Full screen on a monitor other than the main one needs a FinalBurn Neo and a BlastEm built to read `SDL_VIDEO_WINDOW_POS`; stock builds open on the menu bar display
 
