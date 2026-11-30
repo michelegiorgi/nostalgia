@@ -111,23 +111,30 @@ private struct GameGridCell: View {
         VStack(spacing: 10) {
             coverView
                 .frame(maxWidth: .infinity)
-                .frame(height: coverHeight, alignment: .bottom)
+                .frame(height: coverHeight)
                 .padding(6)
                 .background(
                     RoundedRectangle(cornerRadius: 8)
                         .fill(isSelected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
                 )
-            Text(game.title)
-                .font(.callout)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear))
-                )
+            VStack(spacing: 0) {
+                Text(game.title)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear))
+                    )
+                if let year = game.details.year {
+                    Text(String(year))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .task(id: game.cover) {
             entry = await GridCovers.entry(for: game.cover)
@@ -140,6 +147,8 @@ private struct GameGridCell: View {
             Image(nsImage: image)
                 .resizable()
                 .scaledToFit()
+                // Rounded as in the inspector, at the radius of the grid's placeholder for its smaller size.
+                .clipShape(RoundedRectangle(cornerRadius: 6))
                 .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
         } else {
             RoundedRectangle(cornerRadius: 6)
