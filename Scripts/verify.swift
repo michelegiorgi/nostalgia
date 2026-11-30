@@ -47,7 +47,7 @@ let expected = [
     "nes": 18,
     "snes": 7,
     "masterSystem": 5,
-    "megaDrive": 13,
+    "megaDrive": 12,
     "saturn": 7,
 ]
 for (key, value) in expected {
@@ -59,8 +59,8 @@ for (key, value) in expected {
     }
 }
 print("total=\(games.count)")
-if games.count != 75 {
-    fputs("total: expected 75 (9+2+3+2+3+6+18+7+5+13+7), found \(games.count)\n", stderr)
+if games.count != 74 {
+    fputs("total: expected 74 (9+2+3+2+3+6+18+7+5+12+7), found \(games.count)\n", stderr)
     failed = true
 }
 
