@@ -2,21 +2,19 @@ import CryptoKit
 import Foundation
 import SQLite3
 
-/// Where the cover of a game can be found: a local file, or the URLs to try in order.
+/// Where the cover of a game can be found: the URLs to try in order.
 struct GameFacts: Sendable, Equatable {
-    var coverFile: URL?
     var coverURLs: [URL]
 }
 
 enum GameCatalog {
     static func lookup(_ game: Game) async -> GameFacts {
-        // OpenEmu's art for an arcade set is the title screen, not a cover; libretro has the flyer.
-        let openEmu = game.system == .arcade ? nil : openEmuCover(matching: game.fileName)
-        var facts = GameFacts(coverFile: openEmu, coverURLs: [])
-        if facts.coverFile == nil, let cover = openVGDB(fileName: game.fileName, stem: game.title, system: game.system)?.coverURL {
+        await OpenVGDB.shared.prepare()
+        var facts = GameFacts(coverURLs: [])
+        if let cover = openVGDB(fileName: game.fileName, stem: game.title, system: game.system)?.coverURL {
             facts.coverURLs.append(cover)
         }
-        if facts.coverFile == nil, let libretro = await LibretroCovers.url(system: game.system, title: game.coverTitle) {
+        if let libretro = await LibretroCovers.url(system: game.system, title: game.coverTitle) {
             facts.coverURLs.append(libretro)
         }
         return facts
@@ -33,26 +31,6 @@ enum GameCatalog {
         )
     }
 
-    private static func openEmuCover(matching fileName: String) -> URL? {
-        let database = support.appending(path: "OpenEmu/Game Library/Library.storedata")
-        let artwork = support.appending(path: "OpenEmu/Game Library/Artwork")
-        let sql = """
-        SELECT r.ZLOCATION, i.ZRELATIVEPATH
-        FROM ZROM r
-        JOIN ZGAME g ON g.Z_PK = r.ZGAME
-        LEFT JOIN ZIMAGE i ON i.Z_PK = g.ZBOXIMAGE
-        """
-        var match: URL?
-        var matched = false
-        query(database, sql, []) { statement in
-            guard !matched, let location = text(statement, 0), fileNameMatches(location, fileName) else { return }
-            matched = true
-            let cover = text(statement, 1).map { artwork.appending(path: $0) }
-            match = cover.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-        }
-        return match
-    }
-
     private struct ReleaseRecord {
         var developer: String?
         var publisher: String?
@@ -64,7 +42,7 @@ enum GameCatalog {
 
     private static func openVGDB(fileName: String, stem: String, system: GameSystem) -> ReleaseRecord? {
         guard let systemID = openVGDBSystemID(system) else { return nil }
-        let database = support.appending(path: "OpenEmu/openvgdb.sqlite")
+        let database = OpenVGDB.file
         let exact = exactRelease(database: database, systemID: systemID, fileName: fileName, stem: stem)
         if let exact, exact.coverURL != nil || exact.developer != nil {
             return exact
@@ -194,16 +172,6 @@ enum GameCatalog {
         }
     }
 
-    private static var support: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support")
-    }
-
-    private static func fileNameMatches(_ location: String, _ fileName: String) -> Bool {
-        let raw = URL(string: location)?.lastPathComponent ?? (location as NSString).lastPathComponent
-        let decoded = raw.removingPercentEncoding ?? raw
-        return decoded.caseInsensitiveCompare(fileName) == .orderedSame
-    }
-
     private static func query(_ database: URL, _ sql: String, _ bindings: [String], _ row: (OpaquePointer) -> Void) {
         guard FileManager.default.fileExists(atPath: database.path) else { return }
         var handle: OpaquePointer?
@@ -231,17 +199,83 @@ enum GameCatalog {
     }
 }
 
+/// OpenVGDB, the database of releases behind the covers and details of most systems. It is not shipped with the app:
+/// version 29.0, its last release, is downloaded once from the project's GitHub releases into Application Support/Nostalgia.
+actor OpenVGDB {
+    static let shared = OpenVGDB()
+
+    nonisolated static var file: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Nostalgia/openvgdb.sqlite")
+    }
+
+    private static let source = URL(string: "https://github.com/OpenVGDB/OpenVGDB/releases/download/v29.0/openvgdb.zip")!
+
+    private var attempt: Task<Bool, Never>?
+    private var failed = false
+
+    /// Downloads the database unless it is already here. A failed download is tried again only with `retry`,
+    /// so one sync asks once rather than once per game.
+    @discardableResult
+    func prepare(retry: Bool = false) async -> Bool {
+        if FileManager.default.fileExists(atPath: Self.file.path) { return true }
+        if failed, retry { attempt = nil }
+        let task: Task<Bool, Never>
+        if let attempt {
+            task = attempt
+        } else {
+            task = Task.detached(priority: .utility) { await Self.download() }
+            attempt = task
+            failed = false
+        }
+        let ok = await task.value
+        if !ok, attempt == task { failed = true }
+        return ok
+    }
+
+    private static func download() async -> Bool {
+        var request = URLRequest(url: source)
+        request.timeoutInterval = 60
+        request.setValue("Nostalgia", forHTTPHeaderField: "User-Agent")
+        guard let (zip, response) = try? await URLSession.shared.download(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
+        else { return false }
+        let fileManager = FileManager.default
+        let folder = fileManager.temporaryDirectory.appending(path: "Nostalgia-OpenVGDB-\(UUID().uuidString)")
+        defer {
+            try? fileManager.removeItem(at: folder)
+            try? fileManager.removeItem(at: zip)
+        }
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", zip.path, folder.path]
+        guard (try? ditto.run()) != nil else { return false }
+        ditto.waitUntilExit()
+        let extracted = folder.appending(path: "openvgdb.sqlite")
+        guard ditto.terminationStatus == 0,
+              let handle = try? FileHandle(forReadingFrom: extracted),
+              let header = try? handle.read(upToCount: 16),
+              header == Data("SQLite format 3\0".utf8)
+        else { return false }
+        try? handle.close()
+        do {
+            try fileManager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fileManager.removeItem(at: file)
+            try fileManager.moveItem(at: extracted, to: file)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 enum CoverStore {
-    /// The cover of a game, looked up in every source: OpenEmu's artwork file, or an image downloaded once into Covers.
+    /// The cover of a game, looked up in every source: an image downloaded once into Covers.
     static func file(for game: Game) async -> String? {
         let facts = await GameCatalog.lookup(game)
         return await file(facts)?.path
     }
 
     static func file(_ facts: GameFacts) async -> URL? {
-        if let file = facts.coverFile, let data = try? Data(contentsOf: file), looksLikeImage(data) {
-            return file
-        }
         for url in facts.coverURLs {
             if Task.isCancelled { return nil }
             if cachedData(for: url) != nil {

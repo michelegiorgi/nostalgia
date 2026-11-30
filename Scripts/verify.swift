@@ -10,13 +10,13 @@ struct Verify {
 private func run() {
 var settings = ConfigImport.load()
 var failed = false
-if let folder = settings.folders.first(where: { $0.path.contains("/OpenEmu/") && [.mupen64plus, .mesen, .blastem, .ymir].contains($0.emulator) }) {
-    fputs("imported an OpenEmu folder: \(folder.path)\n", stderr)
-    failed = true
+// Mupen64Plus, Mesen, BlastEm, and Ymir name no game folder; NOSTALGIA_ROMS holds the ones added by hand,
+// one subfolder per system.
+guard let roms = ProcessInfo.processInfo.environment["NOSTALGIA_ROMS"] else {
+    fputs("set NOSTALGIA_ROMS to the folder that holds the hand-added game folders\n", stderr)
+    exit(1)
 }
-// Mupen64Plus, Mesen, BlastEm, and Ymir name no game folder here; these are the ones added by hand on this machine.
-let handAdded = FileManager.default.homeDirectoryForCurrentUser
-    .appending(path: "Library/Application Support/OpenEmu/Game Library/roms")
+let handAdded = URL(fileURLWithPath: (roms as NSString).expandingTildeInPath)
 for (system, name) in [
     (GameSystem.nintendo64, "Nintendo 64"), (.nes, "Nintendo (NES)"), (.snes, "Super Nintendo (SNES)"),
     (.masterSystem, "Sega Master System"), (.megaDrive, "Sega Mega Drive"), (.saturn, "Sega Saturn"),

@@ -44,6 +44,7 @@ struct GameDetails: Codable, Hashable, Sendable {
 enum GameDetailsLookup {
     /// With `allowNetwork` false, only local sources and an existing Wikidata snapshot are read.
     static func lookup(_ games: [Game], duckStationApp: String?, mameApp: String?, allowNetwork: Bool) async -> [Game.ID: GameDetails] {
+        if allowNetwork { await OpenVGDB.shared.prepare() }
         var found: [Game.ID: GameDetails] = [:]
         var duckStation: TitleIndex?
         var missing: [GameSystem: [Game]] = [:]

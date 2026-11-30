@@ -244,6 +244,9 @@ final class LibraryModel {
         coverProgress = CoverProgress(done: 0, total: pending.count)
         await lookUpDetails(pending, generation: generation, allowNetwork: false)
         guard scanGeneration == generation else { return }
+        // Downloaded once; a sync tries again after a failed download.
+        await OpenVGDB.shared.prepare(retry: true)
+        guard scanGeneration == generation else { return }
         async let covers: Void = findCovers(pending, generation: generation)
         async let details: Void = lookUpDetails(pending, generation: generation, allowNetwork: true)
         _ = await (covers, details)

@@ -1,27 +1,26 @@
 # Nostalgia
 
-Provisional. The app is early and the notes below will change.
+Your retro game library on macOS.
 
-Nostalgia is a native macOS launcher. It lists the games already configured in DuckStation, PCSX2, Flycast, Dolphin, Mupen64Plus, FinalBurn Neo, MAME, Mesen, BlastEm, and Ymir, and starts them from one window. BIOS, controllers, and per-game options stay in the original emulators. The interface is in English.
+Nostalgia gathers the games of the emulators installed on your Mac into one clean, native window, and starts them from there.
 
-## What it does
+Nostalgia does not condone piracy. It includes no games and no BIOS files, and it does not replace the emulators. For each system you want in Nostalgia, install its emulator, set it up, and bring copies of games you own.
 
-- Opens on a setup window the first time, with the emulators found on the Mac already chosen and their folders filled in
-- Reads each emulator's ROM folders from its own configuration. Mupen64Plus and Ymir keep none, so their folders start empty for you to add
-- Lists boot files only, so a `.cue` is indexed and the sibling `.bin` tracks are not
-- Launches the matching emulator in a window, or full screen on a chosen monitor. Play becomes Stop while that emulator is running, and Stop quits it. Another game does not start until it quits. Closing the emulator returns Play
-- Filters the list by system. Arcade holds the sets of FinalBurn Neo and of MAME, each from its own folders
-- Shows the selected game in a side column, with a cover when one is available from the local OpenEmu library or a public thumbnail set
-- Shows the release year, developer, publisher, and genre of each game, from the emulators' and OpenEmu's databases or from Wikidata
-- Keeps the library in a file of its own, so it opens at once. Sync Library adds new games and drops removed ones; Rebuild Library looks everything up again
-- Lets the title, details, and cover of a game be edited in the side column, or looked up again one at a time
-- Switches between the list and a grid of covers that fills the window
+## Features
+
+- Catalogs your games with covers, release year, developer, publisher, and genre from several databases
+- Works with the macOS emulators of the best-loved consoles and arcade machines of the '80s, '90s, and 2000s
+- Starts a game straight from Nostalgia, in a window or full screen, with no emulator to open first
+- Shows the library as a list or as a grid of covers
+- Filters by system and searches by title
+- Syncs the library when you add or remove games, or rebuilds it from scratch
+- Lets you edit the title, details, and cover of any game
+- Sets itself up on first launch, with the installed emulators found and their game folders filled in
 - Updates itself from the GitHub releases
 
-## Requirements
+## Supported emulators
 
-- macOS 15 or later
-- The emulators installed and set up on their own, with their game folders and pads already configured. Nostalgia is checked against these versions:
+Nostalgia is checked against these versions:
 
 | Emulator | Systems | Version |
 |---|---|---|
@@ -36,12 +35,17 @@ Nostalgia is a native macOS launcher. It lists the games already configured in D
 | BlastEm | Mega Drive | 1.0.0 |
 | Ymir | Saturn | 0.4.1 |
 
-- Full screen on a monitor other than the main one needs a FinalBurn Neo and a BlastEm built to read `SDL_VIDEO_WINDOW_POS`; stock builds open on the menu bar display
+Controllers, BIOS files, and per-game options stay in each emulator. Full screen on a monitor other than the main one needs a FinalBurn Neo and a BlastEm built to read `SDL_VIDEO_WINDOW_POS`; stock builds open on the menu bar display.
+
+## Requirements
+
+- macOS 15 or later
+- At least one of the emulators above, installed and set up on its own
 
 ## Build
 
 Open `Nostalgia.xcodeproj` and run the Nostalgia scheme.
 
-The app is not sandboxed, because it reads the emulators' configuration and ROM folders.
+The app is not sandboxed, because it reads the emulators' configuration and game folders.
 
 `Scripts/release.sh <version>` publishes a release that installed copies update to. It needs the Sparkle signing key in the login keychain.

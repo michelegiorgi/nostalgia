@@ -17,6 +17,7 @@ The patches are the local commits in `~/.local/src`, exported with `git format-p
 
 - Displays, in `NSScreen.screens` order: the built-in Retina display (with the menu bar, 120 Hz), a Dell UP2715K (60 Hz), and a Sony PVM (800 by 600, 60 Hz).
 - The games are in OpenEmu's `Game Library/roms/<system>` folders, kept after OpenEmu was dropped.
+  `Scripts/verify.swift` reads them with `NOSTALGIA_ROMS="$HOME/Library/Application Support/OpenEmu/Game Library/roms"`.
 - Local builds live in `~/.local/src`, with launchers in `~/.local/bin`.
 
 ## The pads
