@@ -168,6 +168,9 @@ final class LibraryModel {
 
     var isUpdating: Bool { isScanning || isLookingUpDetails || coverProgress != nil }
 
+    /// Any work running in the background: an update of the library, or a field of one game looked up again.
+    var isBusy: Bool { isUpdating || !refreshing.isEmpty }
+
     /// The library's update in the background, on the trailing side of the status bar. Empty when there is none.
     var statusText: String {
         if isScanning { return "Scanning folders…" }

@@ -394,6 +394,12 @@ struct ContentView: View {
         HStack {
             Text(model.countText)
             Spacer(minLength: 16)
+            if model.isBusy {
+                // A small spinner is 1pt taller than the callout line; no height keeps the bar from growing while it turns.
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(height: 0)
+            }
             Text(model.statusText)
                 .lineLimit(1)
                 .truncationMode(.middle)
