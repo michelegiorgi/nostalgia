@@ -27,6 +27,8 @@ struct ContentView: View {
     @State private var listClaim = 0
     /// Counts the times the list is asked to bring the selected game to its middle.
     @State private var listCenter = 0
+    /// Whether the list has been made again for the window on screen; see `rebuildListOnceShown()`.
+    @State private var listRebuiltForWindow = false
     @State private var searchOwnsFocus = false
     @State private var inset = InsetWidth()
     @State private var monitors = MonitorFrame.connected()
@@ -87,6 +89,8 @@ struct ContentView: View {
             } onInspectorWidth: { width in
                 guard abs(inset.width - width) > 0.5 else { return }
                 inset.width = width
+            } onWindowShown: {
+                rebuildListOnceShown()
             }
         }
         .background(DefaultWindowFrame(resets: model.viewResets))
@@ -390,6 +394,23 @@ struct ContentView: View {
         return next
     }
 
+    /// A table made before the window is on screen never gets the toolbar's soft edge: scrolled to the selected game at
+    /// launch, its rows showed sharp under the toolbar above a header with a solid fill. Switching to the grid and back
+    /// made a new table and fixed it, so the list is made again once the window first shows, then centered.
+    private func rebuildListOnceShown() {
+        guard !listRebuiltForWindow else { return }
+        listRebuiltForWindow = true
+        guard layout == .list else { return }
+        tableGeneration += 1
+        Task {
+            // The new table is in the window on the next pass; its column rules apply then.
+            try? await Task.sleep(for: .milliseconds(100))
+            columnChanges += 1
+            listCenter += 1
+            listClaim += 1
+        }
+    }
+
     private var statusBar: some View {
         HStack {
             Text(model.countText)
@@ -449,6 +470,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
     var onInspectorWidth: (CGFloat) -> Void
+    var onWindowShown: () -> Void
 
     func makeNSView(context: Context) -> LaunchKeyView {
         LaunchKeyView(
@@ -466,6 +488,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.onTableClick = onTableClick
         nsView.onSearchClick = onSearchClick
         nsView.onInspectorWidth = onInspectorWidth
+        nsView.onWindowShown = onWindowShown
         nsView.isRunning = isRunning
         nsView.searchOwnsFocus = searchOwnsFocus
         nsView.selectedRow = selectedRow
@@ -490,6 +513,8 @@ private final class LaunchKeyView: NSView {
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
     var onInspectorWidth: (CGFloat) -> Void
+    var onWindowShown: () -> Void = {}
+    private var windowShown = false
     private let runningLight = RunningLightView()
     var isRunning = false {
         didSet { if isRunning != oldValue { showRunningLight() } }
@@ -600,6 +625,10 @@ private final class LaunchKeyView: NSView {
             MainActor.assumeIsolated {
                 guard let self, self.window?.occlusionState.contains(.visible) == true else { return }
                 self.settleWindow()
+                if !self.windowShown {
+                    self.windowShown = true
+                    self.onWindowShown()
+                }
             }
         })
         settleWindow()
