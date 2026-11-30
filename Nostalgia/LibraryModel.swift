@@ -370,7 +370,7 @@ final class LibraryModel {
                     game.fullTitle = scanned.fullTitle
                 }
             case .cover:
-                let cover = await Task.detached(priority: .userInitiated) { await CoverStore.file(for: game) }.value
+                let cover = await Task.detached(priority: .userInitiated) { await CoverStore.next(for: game, after: game.cover) }.value
                 change(id) { game in
                     if game.cover != cover { CoverStore.removeCustom(game.cover) }
                     game.cover = cover

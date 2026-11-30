@@ -31,10 +31,11 @@ enum TitleKey {
 /// The file listing of each repository's Named_Boxarts folder is fetched once and cached
 /// under Application Support/Nostalgia/Covers/Index; the images themselves are fetched one at a time.
 enum LibretroCovers {
-    static func url(system: GameSystem, title: String) async -> URL? {
+    /// Every box art for the title, the best match first. Without the listing, only the exact name is tried.
+    static func urls(system: GameSystem, title: String) async -> [URL] {
         let names = await Listing.shared.names(for: system)
-        let file = names.flatMap { best(in: $0, title: title) } ?? fileName(title)
-        return url(repository: system.libretroRepository, file: file)
+        let files = names.map { ranked(in: $0, title: title) } ?? []
+        return (files.isEmpty ? [fileName(title)] : files).compactMap { url(repository: system.libretroRepository, file: $0) }
     }
 
     /// Libretro's file name for a title: each of &*/:`<>?\|" becomes an underscore,
@@ -51,15 +52,14 @@ enum LibretroCovers {
         return URL(string: "https://raw.githubusercontent.com/libretro-thumbnails/\(repository)/master/Named_Boxarts/\(encoded)")
     }
 
-    /// An exact name wins; otherwise the same title in the preferred region, skipping demos and prototypes.
-    static func best(in names: [String], title: String) -> String? {
+    /// The exact name first, then every file with the same title by region, a demo or prototype only when nothing else matches.
+    static func ranked(in names: [String], title: String) -> [String] {
         let exact = fileName(title).lowercased()
-        if let match = names.first(where: { $0.lowercased() == exact }) { return match }
+        var matches: [(name: String, score: Int)] = []
+        if let match = names.first(where: { $0.lowercased() == exact }) { matches.append((match, .max)) }
         let wanted = TitleKey.make(title)
-        guard !wanted.isEmpty else { return nil }
         let regions = GameCatalog.preferredRegions(title).map { $0.lowercased() }
-        var best: (name: String, score: Int)?
-        for name in names where TitleKey.make(String(name.dropLast(4))) == wanted {
+        for name in names where !wanted.isEmpty && TitleKey.make(String(name.dropLast(4))) == wanted && name.lowercased() != exact {
             let lowered = name.lowercased()
             var score = 0
             if let rank = regions.firstIndex(where: { lowered.contains("(\($0)") || lowered.contains(", \($0)") }) {
@@ -69,11 +69,13 @@ enum LibretroCovers {
                 score -= 200
             }
             score -= name.count / 20
-            if best == nil || score > best!.score {
-                best = (name, score)
-            }
+            matches.append((name, score))
         }
-        return best?.name
+        let ranked = matches.enumerated()
+            .sorted { $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset }
+            .map(\.element)
+        let kept = ranked.filter { $0.score > -100 }
+        return (kept.isEmpty ? ranked.prefix(1).map { $0 } : kept).map(\.name)
     }
 
     private actor Listing {

@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 import SQLite3
 
-/// Where the cover of a game can be found: the URLs to try in order.
+/// Where the cover of a game can be found: the URLs to try in order. The preferred cover of each source comes first,
+/// OpenVGDB's then Libretro's, followed by the other covers each source has for the title, in the same order.
 struct GameFacts: Sendable, Equatable {
     var coverURLs: [URL]
 }
@@ -10,14 +11,13 @@ struct GameFacts: Sendable, Equatable {
 enum GameCatalog {
     static func lookup(_ game: Game) async -> GameFacts {
         await OpenVGDB.shared.prepare()
-        var facts = GameFacts(coverURLs: [])
-        if let cover = openVGDB(fileName: game.fileName, stem: game.title, system: game.system)?.coverURL {
-            facts.coverURLs.append(cover)
+        let openVGDB = openVGDBCovers(fileName: game.fileName, stem: game.title, system: game.system)
+        let libretro = await LibretroCovers.urls(system: game.system, title: game.coverTitle)
+        var urls: [URL] = []
+        for url in openVGDB.prefix(1) + libretro.prefix(1) + openVGDB.dropFirst() + libretro.dropFirst() where !urls.contains(url) {
+            urls.append(url)
         }
-        if let libretro = await LibretroCovers.url(system: game.system, title: game.coverTitle) {
-            facts.coverURLs.append(libretro)
-        }
-        return facts
+        return GameFacts(coverURLs: urls)
     }
 
     /// The year, developer, publisher, and genre from OpenVGDB, for PlayStation, Nintendo 64, GameCube, Wii, NES, SNES, Master System, Mega Drive, and Saturn.
@@ -43,14 +43,29 @@ enum GameCatalog {
     private static func openVGDB(fileName: String, stem: String, system: GameSystem) -> ReleaseRecord? {
         guard let systemID = openVGDBSystemID(system) else { return nil }
         let database = OpenVGDB.file
-        let exact = exactRelease(database: database, systemID: systemID, fileName: fileName, stem: stem)
+        let exact = exactReleases(database: database, systemID: systemID, fileName: fileName, stem: stem).first
         if let exact, exact.coverURL != nil || exact.developer != nil {
             return exact
         }
-        return normalizedRelease(database: database, systemID: systemID, stem: stem) ?? exact
+        return normalizedReleases(database: database, systemID: systemID, stem: stem).first ?? exact
     }
 
-    private static func exactRelease(database: URL, systemID: Int, fileName: String, stem: String) -> ReleaseRecord? {
+    /// Every cover OpenVGDB has for the game: the one `openVGDB` picks first, then the other releases of the same file,
+    /// then those of the same title, each ranked as `openVGDB` ranks them.
+    private static func openVGDBCovers(fileName: String, stem: String, system: GameSystem) -> [URL] {
+        guard let systemID = openVGDBSystemID(system) else { return [] }
+        let database = OpenVGDB.file
+        let records = exactReleases(database: database, systemID: systemID, fileName: fileName, stem: stem)
+            + normalizedReleases(database: database, systemID: systemID, stem: stem)
+        var urls: [URL] = []
+        let preferred = openVGDB(fileName: fileName, stem: stem, system: system)?.coverURL
+        for url in [preferred].compactMap { $0 } + records.compactMap(\.coverURL) where !urls.contains(url) {
+            urls.append(url)
+        }
+        return urls
+    }
+
+    private static func exactReleases(database: URL, systemID: Int, fileName: String, stem: String) -> [ReleaseRecord] {
         let sql = """
         SELECT r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate, r.releaseGenre
         FROM ROMs m
@@ -58,12 +73,12 @@ enum GameCatalog {
         WHERE m.systemID = ?1
           AND (m.romFileName = ?2 COLLATE NOCASE OR m.romExtensionlessFileName = ?3 COLLATE NOCASE)
         """
-        return bestRecord(database: database, sql: sql, bindings: [String(systemID), fileName, stem], regionFor: { _ in nil }, hint: stem)
+        return rankedRecords(database: database, sql: sql, bindings: [String(systemID), fileName, stem], regionFor: { _ in nil }, hint: stem)
     }
 
-    private static func normalizedRelease(database: URL, systemID: Int, stem: String) -> ReleaseRecord? {
+    private static func normalizedReleases(database: URL, systemID: Int, stem: String) -> [ReleaseRecord] {
         let wanted = normalizeTitle(stem)
-        guard !wanted.isEmpty else { return nil }
+        guard !wanted.isEmpty else { return [] }
         var regions: [Int64: String] = [:]
         query(database, "SELECT romID, romExtensionlessFileName, TEMPromRegion FROM ROMs WHERE systemID = ?1", [String(systemID)]) { statement in
             guard let name = text(statement, 1), normalizeTitle(name) == wanted else { return }
@@ -73,14 +88,14 @@ enum GameCatalog {
             }
         }
         let ids = Array(regions.keys)
-        guard !ids.isEmpty else { return nil }
+        guard !ids.isEmpty else { return [] }
         let placeholders = ids.indices.map { "?\($0 + 1)" }.joined(separator: ", ")
         let sql = """
         SELECT r.romID, r.releaseCoverFront, r.releaseDeveloper, r.releasePublisher, r.releaseDate, r.releaseGenre
         FROM RELEASES r
         WHERE r.romID IN (\(placeholders))
         """
-        return bestRecord(
+        return rankedRecords(
             database: database,
             sql: sql,
             bindings: ids.map(String.init),
@@ -90,15 +105,16 @@ enum GameCatalog {
         )
     }
 
-    private static func bestRecord(
+    /// The rows as records, highest score first; rows with the same score keep the database's order.
+    private static func rankedRecords(
         database: URL,
         sql: String,
         bindings: [String],
         regionFor: (OpaquePointer) -> String?,
         hint: String,
         firstColumn: Int32 = 0
-    ) -> ReleaseRecord? {
-        var best: ReleaseRecord?
+    ) -> [ReleaseRecord] {
+        var records: [ReleaseRecord] = []
         query(database, sql, bindings) { statement in
             let coverText = text(statement, firstColumn)
             let developer = text(statement, firstColumn + 1)
@@ -114,11 +130,11 @@ enum GameCatalog {
                 coverURL: coverText.flatMap { URL(string: $0) },
                 score: regionScore(regionFor(statement), hint: hint) + (coverText == nil ? 0 : 8) + known * 4
             )
-            if best == nil || record.score > best!.score {
-                best = record
-            }
+            records.append(record)
         }
-        return best
+        return records.enumerated()
+            .sorted { $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset }
+            .map(\.element)
     }
 
     private static func regionScore(_ region: String?, hint: String) -> Int {
@@ -273,6 +289,25 @@ enum CoverStore {
     static func file(for game: Game) async -> String? {
         let facts = await GameCatalog.lookup(game)
         return await file(facts)?.path
+    }
+
+    /// The cover after `current` among every cover the sources have for the game, for Look Up Again. A cover the user
+    /// chose, or one no source offers any more, goes back to the preferred one; after the last alternative, so does the next.
+    /// An image identical to the current one is skipped, since releases often share the same scan.
+    static func next(for game: Game, after current: String?) async -> String? {
+        let urls = await GameCatalog.lookup(game).coverURLs
+        guard !urls.isEmpty else { return nil }
+        let start = current.flatMap { path in urls.firstIndex { cacheURL(for: $0).path == path } }.map { $0 + 1 } ?? 0
+        let currentData = current.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
+        for offset in 0..<urls.count {
+            if Task.isCancelled { return nil }
+            let url = urls[(start + offset) % urls.count]
+            var data = cachedData(for: url)
+            if data == nil { data = await download(url) }
+            guard let data, data != currentData else { continue }
+            return cacheURL(for: url).path
+        }
+        return current
     }
 
     static func file(_ facts: GameFacts) async -> URL? {
