@@ -6,7 +6,10 @@ The landing page opens with a short intro video. A dark late-80s bedroom; a smal
 
 ## The intro
 
-`media/intro-60fps.mp4` is the final cut: 1920×1080, 60 fps, 390 frames, 6.5 s, no audio. Its last frames are exactly `#FFFFFF`, so a page with a `#FFFFFF` background takes over without a step.
+Two cuts, both 1920×1080, 60 fps, no audio, ending on exactly `#FFFFFF`, so a page with a `#FFFFFF` background takes over without a step:
+
+- `media/intro-60fps-5s.mp4`, **the one for the web**: 300 frames, 5 s. The full cut made 1.3× faster, uniformly, so the band keeps one speed throughout (`DURATION=5` in `build-intro.sh`).
+- `media/intro-60fps.mp4`, the full-length cut: 390 frames, 6.5 s, at Kling's own pace. The times below are for this cut; divide them by 1.3 for the 5 s one.
 
 | Time | What happens |
 |---|---|
@@ -25,8 +28,9 @@ The landing page opens with a short intro video. A dark late-80s bedroom; a smal
 | `media/2-middle-lit.jpg` | The final still at 3840×2160: the room lit by the TV, no band. The base of keyframes 2b and 3b |
 | `media/2b-middle-lit-band.jpg` | Keyframe 2: the still with one band drawn on the screen |
 | `media/3b-end-screen.jpg` | Keyframe 3: the glowing screen filling the frame, near white |
-| `media/intro-60fps.mp4` | The final intro |
-| `build-intro.sh` | Rebuilds the intro from `kling-v2-raw.mp4`: 24 fps, and 60 fps when given a RIFE folder |
+| `media/intro-60fps-5s.mp4` | The intro for the web, 5 s |
+| `media/intro-60fps.mp4` | The full-length intro, 6.5 s |
+| `build-intro.sh` | Rebuilds the intro from `kling-v2-raw.mp4`: 24 fps, and 60 fps when given a RIFE folder; `DURATION` sets the 60 fps length |
 | `early-band.py` | Adds Kling's own band to frames 19–30, where Kling drew none |
 | `rife-mix.py` | Builds the 60 fps frames: plain blending while the camera is still, RIFE once it moves |
 | `make-keyframes.sh`, `band-still.py` | Rebuild keyframes 2b and 3b from `2-middle-lit.jpg` |
@@ -39,20 +43,20 @@ python3 -m venv /tmp/site-venv && /tmp/site-venv/bin/pip install numpy opencv-py
 PY=/tmp/site-venv/bin/python extra/site/build-intro.sh <work dir> <rife dir>
 ```
 
-It writes `<work dir>/intro-24fps.mp4` and `<work dir>/intro-60fps.mp4`. Without the RIFE folder it stops after the 24 fps file. The 24 fps frames it builds are identical, pixel for pixel, to the approved cut. Copy the 60 fps file to `media/intro-60fps.mp4` when it becomes the new final.
+It writes `<work dir>/intro-24fps.mp4` and `<work dir>/intro-60fps.mp4`; with `DURATION=5` in front, `<work dir>/intro-60fps-5s.mp4`. Without the RIFE folder it stops after the 24 fps file. The 24 fps frames it builds are identical, pixel for pixel, to the approved cut. Copy the 60 fps file to `media/intro-60fps.mp4` when it becomes the new final.
 
 The edits, in order, all on lossless PNG frames, encoded once at the end (x264 CRF 14):
 
 1. Drop Kling's frames 1–15 (a long dark hold).
 2. Frames 19–30: Kling only shows its band from frame 33, when the screen is fully bright. `early-band.py` lifts Kling's band from frames 45–53 (as a brightness ratio against the band-free frame 61), 1.5× darker, and moves it up 5.2 px a frame from the frame-49 height until it leaves the glass at frame 30. It also dims the bezel 5 px beside the glass at the band's height. The camera is still there, so the band doesn't need tracking.
 3. Two frames after frame 169: 50% toward white, then `#FFFFFF`. Kling's last frame is 249–254 with faint CRT lines.
-4. 60 fps (2.5 frames per input frame), with two extra white frames at the end so the interpolation keeps the ending, cut to 390 frames:
-   - 60 fps frames 1–80 (24 fps frames 16–49, camera still): plain blending of neighbouring frames. Motion interpolation reads the power-on's brightness change as motion and makes the TV buttons wobble and double.
-   - From frame 92: RIFE (`rife-v4.6`). ffmpeg's `minterpolate` doubled the TV buttons during the dolly-in as well.
-   - Frames 81–91: a cross-fade between the two. Frames that fall between two pure white inputs are blended, not RIFE'd (RIFE rounds white to 254).
+4. 60 fps, with two extra white frames at the end so the interpolation keeps the ending. RIFE spreads its frames evenly over the input; the script keeps `DURATION` × 60 of them (390 for the full 6.5 s, 2.5 per input frame; 300 for 5 s):
+   - Up to input frame 32 (Kling frames 16–48, camera still): plain blending of neighbouring frames. Motion interpolation reads the power-on's brightness change as motion and makes the TV buttons wobble and double.
+   - From input frame 36.8: RIFE (`rife-v4.6`). ffmpeg's `minterpolate` doubled the TV buttons during the dolly-in as well.
+   - In between: a cross-fade between the two. Frames that fall between two pure white inputs are blended, not RIFE'd (RIFE rounds white to 254).
    - Keyframes forced on the last two frames: otherwise compression leaves a few 254 pixels in the final white.
 
-The numbers in `early-band.py` (screen box, glass top and bottom, band speed) and in `rife-mix.py` (`A`, `B`: where the camera starts moving) are measured on `kling-v2-raw.mp4`. A new Kling video needs them measured again.
+The numbers in `early-band.py` (screen box, glass top and bottom, band speed) and in `rife-mix.py` (`A`, `B`: input frame times around where the camera starts moving) are measured on `kling-v2-raw.mp4`. A new Kling video needs them measured again.
 
 ## Changing the video
 
@@ -162,4 +166,4 @@ Film grain baked into the video made it six times larger (it barely compresses):
 
 ## Next
 
-The landing page: the intro plays once, then the page takes over from the white.
+The landing page: the 5 s intro plays once, then the page takes over from the white.
