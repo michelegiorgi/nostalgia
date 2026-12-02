@@ -64,6 +64,55 @@ if games.count != 74 {
     failed = true
 }
 
+// A game dropped on the window is recognised from its file alone, with one system and the emulator of its folder.
+for game in games {
+    let match = RomIdentifier.identify(dropped: [game.url]).first
+    if match?.systems != [game.system] || (game.emulator == .fbneo && match?.emulator != .fbneo) {
+        fputs("recognised \(game.path) as \(match?.systems ?? [])\n", stderr)
+        failed = true
+    }
+}
+let dropped = RomIdentifier.identify(dropped: settings.folders.map { URL(fileURLWithPath: $0.path) })
+let droppedGames = Set(dropped.map(\.url.standardizedFileURL.path))
+for game in games where !droppedGames.contains(game.url.standardizedFileURL.path) {
+    fputs("not recognised in its folder: \(game.path)\n", stderr)
+    failed = true
+}
+
+// A dropped game goes in its system's folder: one file as it is, a disc with tracks or a Saturn disc in a folder of
+// its own. Nothing is overwritten, and a game already in the folder stays where it is.
+let dropRoot = FileManager.default.temporaryDirectory.appending(path: "nostalgia-verify-drop")
+try? FileManager.default.removeItem(at: dropRoot)
+let dropIn = dropRoot.appending(path: "in"), dropOut = dropRoot.appending(path: "out")
+try? FileManager.default.createDirectory(at: dropIn.appending(path: "Disc"), withIntermediateDirectories: true)
+try? FileManager.default.createDirectory(at: dropOut, withIntermediateDirectories: true)
+func dropFile(_ path: String, _ text: String = "") -> URL {
+    let url = dropIn.appending(path: path)
+    FileManager.default.createFile(atPath: url.path, contents: Data(text.utf8))
+    return url
+}
+let cart = dropFile("Game.nes")
+let cue = dropFile("Disc/Game.cue", "FILE \"Game (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n")
+let track = dropFile("Disc/Game (Track 1).bin")
+let dropFolders = [SourceFolder(system: .nes, path: dropOut.path), SourceFolder(system: .playstation, path: dropOut.path)]
+let cartPlaced = DropImport.place(RomMatch(url: cart, systems: [.nes], files: [cart]), system: .nes, in: dropOut)
+let discPlaced = DropImport.place(RomMatch(url: cue, systems: [.playstation], files: [cue, track]), system: .playstation, in: dropOut)
+let again = dropFile("Game.nes")
+let taken = DropImport.place(RomMatch(url: again, systems: [.nes], files: [again]), system: .nes, in: dropOut)
+let inside = DropImport.place(RomMatch(url: dropOut.appending(path: "Game.nes"), systems: [.nes], files: []), system: .nes, in: dropOut)
+if cartPlaced != .placed(dropOut.appending(path: "Game.nes"))
+    || discPlaced != .placed(dropOut.appending(path: "Game/Game.cue"))
+    || !FileManager.default.fileExists(atPath: dropOut.appending(path: "Game/Game (Track 1).bin").path)
+    || FileManager.default.fileExists(atPath: track.path)
+    || taken != .taken("Game.nes") || !FileManager.default.fileExists(atPath: again.path)
+    || inside != .alreadyThere
+    || DropImport.folder(for: .nes, emulator: nil, in: dropFolders) != dropFolders[0]
+    || DropImport.folder(for: .saturn, emulator: nil, in: dropFolders) != nil {
+    fputs("drop: \(cartPlaced) \(discPlaced) \(taken) \(inside)\n", stderr)
+    failed = true
+}
+try? FileManager.default.removeItem(at: dropRoot)
+
 let wiiFolders = settings.folders.filter { $0.system == .wii }
 if !wiiFolders.contains(where: { URL(fileURLWithPath: $0.path).lastPathComponent == "Wii" }) {
     fputs("missing Wii folder\n", stderr)

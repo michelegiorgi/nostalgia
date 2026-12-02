@@ -9,6 +9,7 @@ enum LibraryLayout: String, Hashable {
 
 struct ContentView: View {
     @Bindable var model: LibraryModel
+    @Environment(\.openSettings) private var openSettings
     /// The last layout chosen, kept across launches.
     @AppStorage("nostalgia.layout") private var layout = LibraryLayout.list
     /// A new value gives the list a new table, so a reset shows the default columns at their default widths.
@@ -32,6 +33,8 @@ struct ContentView: View {
     @State private var searchOwnsFocus = false
     @State private var inset = InsetWidth()
     @State private var monitors = MonitorFrame.connected()
+    /// Files are being dragged over the library.
+    @State private var isDropTargeted = false
 
     private var displayed: [Game] {
         model.filteredGames.sorted(using: sortOrder)
@@ -47,6 +50,13 @@ struct ContentView: View {
             Divider()
             statusBar
         }
+        // The whole window takes the drop, and the mask covers the list or the grid, not the inspector beside the list.
+        .overlay {
+            if isDropTargeted {
+                DropMask()
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: isDropTargeted)
         .frame(minWidth: 680, minHeight: 440)
         .navigationTitle("Nostalgia")
         .toolbar {
@@ -68,6 +78,32 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.launchError ?? "")
+        }
+        .alert(
+            model.dropReport?.title ?? "",
+            isPresented: Binding(
+                get: { model.dropReport != nil },
+                set: { if !$0 { model.dropReport = nil } }
+            )
+        ) {
+            if model.dropReport?.offersSettings == true {
+                Button("Open Settings") { openSettings() }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: {
+            Text(model.dropReport?.message ?? "")
+        }
+        .sheet(isPresented: Binding(
+            get: { model.pendingDrop != nil },
+            set: { if !$0 { model.cancelDrop() } }
+        )) {
+            DropSystemSheet(choices: model.pendingDrop ?? []) { choices in
+                model.confirmDrop(choices)
+            } onCancel: {
+                model.cancelDrop()
+            }
         }
         .background {
             LaunchKeyMonitor(
@@ -160,6 +196,19 @@ struct ContentView: View {
                     settingsLink
                 }
             }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            model.addDropped(urls)
+            return true
+        } isTargeted: { isDropTargeted = $0 }
+        .onChange(of: model.importRuns) {
+            // The first of the games just added, in the order the list or the grid shows them, is selected and in view.
+            let added = Set(model.importedGames)
+            guard let first = displayed.first(where: { added.contains($0.id) }) else { return }
+            model.selection = [first.id]
+            searchFocused = false
+            listCenter += 1
+            listClaim += 1
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
     }
@@ -437,6 +486,71 @@ struct ContentView: View {
 @Observable
 final class InsetWidth {
     var width: CGFloat = 320
+}
+
+/// Covers the window while files are dragged over it, with the dashed outline of a place to drop them.
+private struct DropMask: View {
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .windowBackgroundColor))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .padding(16)
+            VStack(spacing: 10) {
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 44, weight: .light))
+                    .foregroundStyle(Color.accentColor)
+                Text("Drop Games Here")
+                    .font(.title2.weight(.semibold))
+                Text("Each game goes in its emulator's folder.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}
+
+/// Asks the system of each dropped game that could be more than one; the first of its systems is chosen.
+private struct DropSystemSheet: View {
+    @State var choices: [DropChoice]
+    let onAdd: ([DropChoice]) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Choose a System")
+                .font(.headline)
+            Text("These files could be games for more than one system.")
+                .foregroundStyle(.secondary)
+            Form {
+                ForEach($choices) { $choice in
+                    if choice.match.isSure {
+                        LabeledContent(choice.match.url.lastPathComponent, value: choice.system.title)
+                    } else {
+                        Picker(choice.match.url.lastPathComponent, selection: $choice.system) {
+                            ForEach(choice.match.systems) { system in
+                                Text(system.title).tag(system)
+                            }
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Button("Add Games") { onAdd(choices) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .frame(minHeight: 240)
+    }
 }
 
 private struct InsetSpacer: View {

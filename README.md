@@ -14,6 +14,7 @@ Nostalgia does not condone piracy. It includes no games and no BIOS files, and i
 - Shows the library as a list or as a grid of covers
 - Filters by system and searches by title
 - Syncs the library when you add or remove games, or rebuilds it from scratch
+- Adds games dragged onto the window to the right emulator's folder, recognising the system from the file
 - Lets you edit the title, details, and cover of any game
 - Sets itself up on first launch, with the installed emulators found and their game folders filled in
 - Updates itself from the GitHub releases

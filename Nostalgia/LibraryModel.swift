@@ -32,6 +32,15 @@ final class LibraryModel {
     /// The fields being looked up again from the inspector, as "path|field".
     private(set) var refreshing: Set<String> = []
     var launchError: String?
+    /// Games dropped on the window that could be more than one system, until the user chooses.
+    var pendingDrop: [DropChoice]?
+    /// What went wrong with the last drop, when something did.
+    var dropReport: DropReport?
+    /// Dropped games are being recognised or moved into their folders.
+    private(set) var isImporting = false
+    /// The games the last drop added, once the sync after it has them; `importRuns` counts those syncs.
+    private(set) var importedGames: [Game.ID] = []
+    private(set) var importRuns = 0
     var launchDisplay: LaunchDisplay
     private(set) var appearance: Appearance
     var focusSearch: () -> Void = {}
@@ -169,10 +178,11 @@ final class LibraryModel {
     var isUpdating: Bool { isScanning || isLookingUpDetails || coverProgress != nil }
 
     /// Any work running in the background: an update of the library, or a field of one game looked up again.
-    var isBusy: Bool { isUpdating || !refreshing.isEmpty }
+    var isBusy: Bool { isUpdating || isImporting || !refreshing.isEmpty }
 
     /// The library's update in the background, on the trailing side of the status bar. Empty when there is none.
     var statusText: String {
+        if isImporting { return "Adding games…" }
         if isScanning { return "Scanning folders…" }
         switch (isLookingUpDetails, coverProgress) {
         case (true, let covers?): return "Updating details and covers… \(covers.done) of \(covers.total)"
@@ -204,7 +214,8 @@ final class LibraryModel {
         update(keepingKnown: true, only: emulator)
     }
 
-    private func update(keepingKnown: Bool, only emulator: Emulator? = nil) {
+    /// `imported` are the boot files a drop just put in the folders; they are announced once the scan has them.
+    private func update(keepingKnown: Bool, only emulator: Emulator? = nil, imported: [String] = []) {
         let folders = settings.folders.filter { folder in emulator.map { folder.emulator == $0 } ?? true }
         let mameApp = settings.appPath(for: .mame)
         let generation = UUID()
@@ -235,6 +246,16 @@ final class LibraryModel {
             selection = selection.filter { id in games.contains { $0.id == id } }
             isScanning = false
             save()
+            if !imported.isEmpty {
+                let ids = Set(games.map(\.id))
+                importedGames = imported.filter(ids.contains)
+                // A search or a system filter that hides every new game is cleared, so the first one can be shown.
+                if !importedGames.isEmpty, !filteredGames.contains(where: { importedGames.contains($0.id) }) {
+                    query = ""
+                    systemFilter = nil
+                }
+                importRuns += 1
+            }
             await lookUp(pending, generation: generation)
         }
     }
@@ -468,6 +489,121 @@ final class LibraryModel {
         settings.folders.removeAll { $0 == folder }
         persist()
         sync(folder.emulator)
+    }
+
+    /// Recognises the games among files dropped on the window and puts them in their emulators' folders, then syncs.
+    /// A game that could be more than one system waits in `pendingDrop` for the user to choose; see
+    /// docs/adr/0015-drop-import.md.
+    func addDropped(_ urls: [URL]) {
+        guard !urls.isEmpty, !isImporting else { return }
+        isImporting = true
+        let mameApp = settings.appPath(for: .mame)
+        Task {
+            let matches = await Task.detached(priority: .userInitiated) {
+                RomIdentifier.identify(dropped: urls, mameApp: mameApp)
+            }.value
+            let choices = matches.map { DropChoice(match: $0, system: $0.systems[0]) }
+            if choices.isEmpty {
+                isImporting = false
+                dropReport = DropReport(title: "No games found", message: "None of these files is a game Nostalgia can run.")
+            } else if choices.contains(where: { !$0.match.isSure }) {
+                isImporting = false
+                pendingDrop = choices
+            } else {
+                await place(choices)
+            }
+        }
+    }
+
+    /// Goes on with the games of `pendingDrop`, each with the system chosen for it.
+    func confirmDrop(_ choices: [DropChoice]) {
+        pendingDrop = nil
+        isImporting = true
+        Task { await place(choices) }
+    }
+
+    func cancelDrop() {
+        pendingDrop = nil
+    }
+
+    private func place(_ choices: [DropChoice]) async {
+        var problems: [String] = []
+        var placing: [(DropChoice, SourceFolder)] = []
+        var asked: Set<GameSystem> = []
+        // A game whose emulator is turned off stays where it is, and the alert asks to turn the emulator on.
+        var turnedOff: [Emulator: Set<GameSystem>] = [:]
+        for choice in choices {
+            let emulator = choice.match.emulator
+                ?? choice.system.emulators.first(where: settings.isEnabled)
+                ?? choice.system.emulator
+            guard settings.isEnabled(emulator) else {
+                turnedOff[emulator, default: []].insert(choice.system)
+                continue
+            }
+            let enabledFolders = settings.folders.filter { settings.isEnabled($0.emulator) }
+            var folder = DropImport.folder(for: choice.system, emulator: emulator, in: enabledFolders)
+            if folder == nil, asked.insert(choice.system).inserted, let path = Self.chooseFolder(for: choice.system) {
+                let added = SourceFolder(system: choice.system, path: PathList.normalize(path), emulator: emulator)
+                settings.folders.append(added)
+                persist()
+                folder = added
+            }
+            guard let folder else {
+                problems.append("\(choice.match.url.lastPathComponent) has no \(choice.system.title) folder.")
+                continue
+            }
+            placing.append((choice, folder))
+        }
+
+        let outcomes = await Task.detached(priority: .userInitiated) {
+            placing.map { choice, folder in
+                DropImport.place(choice.match, system: choice.system, in: URL(fileURLWithPath: folder.path))
+            }
+        }.value
+        var emulators: Set<Emulator> = []
+        var added = 0
+        var imported: [String] = []
+        for ((choice, folder), outcome) in zip(placing, outcomes) {
+            let name = choice.match.url.lastPathComponent
+            switch outcome {
+            case .placed(let boot):
+                added += 1
+                emulators.insert(folder.emulator)
+                imported.append(boot.standardizedFileURL.path)
+            case .alreadyThere:
+                imported.append(choice.match.url.standardizedFileURL.path)
+                emulators.insert(folder.emulator)
+            case .taken(let existing):
+                problems.append("\(existing) is already in the \(choice.system.title) folder.")
+            case .failed(let reason):
+                problems.append("\(name) couldn't be moved. \(reason)")
+            }
+        }
+        isImporting = false
+        if !emulators.isEmpty {
+            update(keepingKnown: true, only: emulators.count == 1 ? emulators.first : nil, imported: imported)
+        }
+        for emulator in Emulator.allCases {
+            guard let systems = turnedOff[emulator] else { continue }
+            let names = GameSystem.allCases.filter(systems.contains).map(\.title).formatted(.list(type: .and))
+            problems.append("Turn on \(emulator.displayName) in Settings to add \(names) games.")
+        }
+        if !problems.isEmpty {
+            let title = added == 0 ? "No games added" : "Some games weren't added"
+            dropReport = DropReport(title: title, message: problems.joined(separator: "\n"), offersSettings: !turnedOff.isEmpty)
+        }
+    }
+
+    /// Asks where the games of a system with no folder go. The folder is added to Settings.
+    private static func chooseFolder(for system: GameSystem) -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a folder for \(system.title) games."
+        panel.prompt = "Choose"
+        return panel.runModal() == .OK ? panel.url?.path : nil
     }
 
     func folders(for system: GameSystem, emulator: Emulator) -> [SourceFolder] {

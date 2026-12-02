@@ -14,6 +14,7 @@ UI copy, the README, and commit subjects are English. A commit subject is only a
 - Changing selection, search focus, or the arrow keys: [docs/adr/0007-list-focus.md](docs/adr/0007-list-focus.md)
 - Changing the title bar, the search field, the system filter menu, the list header, or the list columns: [docs/adr/0008-title-bar.md](docs/adr/0008-title-bar.md)
 - Changing covers, release years, or game details: [docs/adr/0005-covers.md](docs/adr/0005-covers.md)
+- Changing how dropped games are recognised or where they go: [docs/adr/0015-drop-import.md](docs/adr/0015-drop-import.md)
 - Changing what the library keeps, Sync, Rebuild, or editing a game: [docs/adr/0011-library-store.md](docs/adr/0011-library-store.md)
 - Changing the Settings window or its panes: [docs/adr/0012-settings.md](docs/adr/0012-settings.md)
 - Changing updates or how a release is published: [docs/adr/0014-updates.md](docs/adr/0014-updates.md)

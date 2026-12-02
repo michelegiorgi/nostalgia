@@ -76,8 +76,12 @@ struct InspectorView: View {
         .contentShape(Rectangle())
         .onHover { isHoveringCover = $0 }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first else { return false }
-            model.setCover(of: game.id, from: url)
+            // An image is the cover; anything else is a game dropped on the window.
+            if let url = urls.first, urls.count == 1, UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+                model.setCover(of: game.id, from: url)
+            } else {
+                model.addDropped(urls)
+            }
             return true
         }
         .fileImporter(isPresented: $isChoosingCover, allowedContentTypes: [.image]) { result in
