@@ -8,7 +8,7 @@ UI copy, the README, and commit subjects are English. A commit subject is only a
 - Changing how a game starts: [docs/adr/0002-launch-commands.md](docs/adr/0002-launch-commands.md)
 - Adding an emulator or a system: [docs/adr/0010-command-line-emulators.md](docs/adr/0010-command-line-emulators.md)
 - Installing, patching, or configuring an emulator on this Mac, or mapping the pads: [extra/README.md](extra/README.md). The `extra` folder is out of scope for Nostalgia; keep it out of the README and the ADRs
-- Working on the website or its intro video: [extra/site/README.md](extra/site/README.md)
+- Working on the website or its intro video: it lives in its own repository, [nostalgia-website](https://github.com/michelegiorgi/nostalgia-website)
 - Changing where games come from, which files count, or the system filter: [docs/adr/0003-library-import.md](docs/adr/0003-library-import.md)
 - Changing the inspector, its separator, or the accent color: [docs/adr/0004-inspector-and-accent.md](docs/adr/0004-inspector-and-accent.md)
 - Changing selection, search focus, or the arrow keys: [docs/adr/0007-list-focus.md](docs/adr/0007-list-focus.md)
