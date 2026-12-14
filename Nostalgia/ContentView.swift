@@ -1356,6 +1356,7 @@ private struct InsetSearchField: NSViewRepresentable {
         if let cell = field.cell as? TrailingInsetCell, cell.trailingInset != trailingInset {
             cell.trailingInset = trailingInset
             field.needsDisplay = true
+            field.window?.invalidateCursorRects(for: field)
         }
         if isFocused, !context.coordinator.wasFocused, let window = field.window {
             window.makeFirstResponder(field)
@@ -1407,6 +1408,13 @@ private final class TrailingInsetCell: NSTextFieldCell {
 
     override func titleRect(forBounds rect: NSRect) -> NSRect {
         inset(super.titleRect(forBounds: rect))
+    }
+
+    /// AppKit puts the text cursor over the whole field, so the control inside it gets the arrow here.
+    override func resetCursorRect(_ cellFrame: NSRect, in controlView: NSView) {
+        let (control, text) = cellFrame.divided(atDistance: cellFrame.maxX - drawingRect(forBounds: cellFrame).maxX, from: .maxXEdge)
+        controlView.addCursorRect(text, cursor: .iBeam)
+        controlView.addCursorRect(control, cursor: .arrow)
     }
 
     private func inset(_ rect: NSRect) -> NSRect {

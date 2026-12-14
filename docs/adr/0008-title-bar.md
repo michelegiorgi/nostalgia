@@ -6,7 +6,7 @@ Search and the system filter sit at the trailing end of the main column, right b
 
 The system filter sits inside the search field, on its trailing side, with no border or background of its own. The field keeps the system rounded bezel and placeholder. Its text starts a few points in from the leading edge and stops before the menu.
 
-- The field is an AppKit `NSTextField` whose cell narrows the text rect. Swapping the cell under SwiftUI's `TextField` at runtime drew a second, borderless field on top of the real one, and that was reverted. The text rect is narrowed once; the field editor already uses it, so narrowing the edit frame too halves the room while typing.
+- The field is an AppKit `NSTextField` whose cell narrows the text rect. Swapping the cell under SwiftUI's `TextField` at runtime drew a second, borderless field on top of the real one, and that was reverted. The text rect is narrowed once; the field editor already uses it, so narrowing the edit frame too halves the room while typing. The text cursor stops where the text does; over the menu the pointer stays an arrow.
 - The field's focus is a binding that follows the field editor. Leaving the field with Tab or a click sets it back to false, so Command-F can focus it again.
 - The filter is a `Menu` with its own label, the system name and an up-down chevron at 12 pt, wrapping an inline `Picker`. In the toolbar, SwiftUI draws a menu `Picker` itself and ignores `.font`; there is no `NSPopUpButton` to adjust.
 
