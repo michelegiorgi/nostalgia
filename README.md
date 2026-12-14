@@ -50,3 +50,9 @@ Open `Nostalgia.xcodeproj` and run the Nostalgia scheme.
 The app is not sandboxed, because it reads the emulators' configuration and game folders.
 
 `Scripts/release.sh <version>` publishes a release that installed copies update to. It needs the Sparkle signing key in the login keychain.
+
+## License
+
+Nostalgia is released under the [GNU General Public License, version 3](LICENSE).
+
+The emulator icons included in the app belong to their respective projects and are not covered by this license.

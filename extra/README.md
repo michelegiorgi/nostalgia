@@ -13,6 +13,8 @@
 
 The patches are the local commits in `~/.local/src`, exported with `git format-patch`; apply them with `git am`.
 
+The patches are not covered by Nostalgia's license: each one changes its emulator's code, and stays under the license of that project.
+
 ## The machine
 
 - Displays, in `NSScreen.screens` order: the built-in Retina display (with the menu bar, 120 Hz), a Dell UP2715K (60 Hz), and a Sony PVM (800 by 600, 60 Hz).
