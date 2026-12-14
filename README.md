@@ -21,7 +21,7 @@ Nostalgia does not condone piracy. It includes no games and no BIOS files, and i
 
 ## Supported emulators
 
-Nostalgia is checked against these versions:
+Nostalgia is checked on macOS 27.2.1, against these versions:
 
 | Emulator | Systems | Version |
 |---|---|---|
