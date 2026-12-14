@@ -22,6 +22,12 @@ struct NostalgiaApp: App {
                 Button("Check for Updates…") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
             }
+            CommandGroup(before: .toolbar) {
+                Button("Switch Between Light and Dark") { library.switchAppearance() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                    .disabled(library.needsSetup)
+                Divider()
+            }
             CommandMenu("Library") {
                 Button("Search") { library.focusSearch() }
                     .keyboardShortcut("f", modifiers: .command)

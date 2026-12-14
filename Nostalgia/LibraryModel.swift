@@ -651,6 +651,12 @@ final class LibraryModel {
         UserDefaults.standard.set(appearance.rawValue, forKey: Self.appearanceKey)
     }
 
+    /// Light when the windows are dark, dark when they are light. From Automatic it starts from what macOS shows now.
+    func switchAppearance() {
+        let isDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        setAppearance(isDark ? .light : .dark)
+    }
+
     func setLaunchDisplay(_ display: LaunchDisplay) {
         launchDisplay = display
         UserDefaults.standard.set(display.stored, forKey: Self.displayKey)
