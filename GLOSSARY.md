@@ -53,12 +53,20 @@ How a game is shown when it starts: a window, or full screen on one monitor. The
 _Avoid_: video mode, screen mode
 
 **Cover**:
-The box image shown for a game in the inspector and the grid.
+The box image shown for a game in the inspector, the grid, and Cover Flow.
 _Avoid_: thumbnail, artwork, boxart
 
 **Grid**:
 The layout that shows the library as covers with names, across the whole window, without the inspector.
 _Avoid_: gallery, tiles
+
+**Cover Flow**:
+The layout that shows the library as a row of 3D boxes, the selected game in the middle, across the whole window, without the inspector.
+_Avoid_: carousel, shelf
+
+**Box**:
+The 3D packaging a game stands in, in Cover Flow, shaped as its system's games were sold.
+_Avoid_: model, case, as the name for all of them
 
 **List**:
 The default layout, a table of games next to the inspector.

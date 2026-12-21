@@ -11,7 +11,7 @@ Nostalgia does not condone piracy. It includes no games and no BIOS files, and i
 - Catalogs your games with covers, release year, developer, publisher, and genre from several databases
 - Works with the macOS emulators of the best-loved consoles and arcade machines of the '80s, '90s, and 2000s
 - Starts a game straight from Nostalgia, in a window or full screen, with no emulator to open first
-- Shows the library as a list or as a grid of covers
+- Shows the library as a list, as a grid of covers, or as a row of 3D boxes, each in its system's packaging
 - Filters by system and searches by title
 - Syncs the library when you add or remove games, or rebuilds it from scratch
 - Adds games dragged onto the window to the right emulator's folder, recognising the system from the file

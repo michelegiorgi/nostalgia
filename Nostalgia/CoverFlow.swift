@@ -1,0 +1,596 @@
+import AppKit
+import SceneKit
+import SwiftUI
+
+/// The library as a row of 3D boxes, the selected game facing forward in the middle.
+struct CoverFlow: View {
+    var games: [Game]
+    @Binding var selection: Set<Game.ID>
+    /// The width the row has with the inspector hidden. The scene keeps it while the inspector slides, so it never resizes then.
+    var finalWidth: CGFloat
+    var canLaunch: Bool
+    var onLaunch: (Set<Game.ID>) -> Void
+    var onReveal: (Set<Game.ID>) -> Void
+
+    private var selected: Game? {
+        games.first { selection.contains($0.id) }
+    }
+
+    var body: some View {
+        Color.clear
+            .overlay(alignment: .leading) {
+                CoverFlowScene(
+                    games: games,
+                    selectedID: selected?.id,
+                    canLaunch: canLaunch,
+                    onSelect: { selection = [$0] },
+                    onLaunch: { onLaunch([$0]) },
+                    onReveal: { onReveal([$0]) }
+                )
+                .overlay(alignment: .bottom) { caption }
+                .frame(width: finalWidth > 0 ? finalWidth : nil)
+            }
+            .clipped()
+            .accessibilityElement()
+            .accessibilityLabel("Cover Flow")
+            .accessibilityValue(selected?.title ?? "")
+            .accessibilityAdjustableAction { direction in
+                guard let index = games.firstIndex(where: { selection.contains($0.id) }) else { return }
+                let next = direction == .increment ? index + 1 : index - 1
+                if games.indices.contains(next) { selection = [games[next].id] }
+            }
+    }
+
+    private var caption: some View {
+        VStack(spacing: 2) {
+            Text(selected?.title ?? " ")
+                .font(.title3.weight(.semibold))
+                .lineLimit(1)
+            Text(selected.map { [$0.system.title, $0.yearText].filter { !$0.isEmpty }.joined(separator: " · ") } ?? " ")
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 32)
+        .padding(.bottom, 20)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct CoverFlowScene: NSViewRepresentable {
+    var games: [Game]
+    var selectedID: Game.ID?
+    var canLaunch: Bool
+    var onSelect: (Game.ID) -> Void
+    var onLaunch: (Game.ID) -> Void
+    var onReveal: (Game.ID) -> Void
+
+    func makeNSView(context: Context) -> CoverFlowView { CoverFlowView() }
+
+    func updateNSView(_ view: CoverFlowView, context: Context) {
+        view.canLaunch = canLaunch
+        view.onSelect = onSelect
+        view.onLaunch = onLaunch
+        view.onReveal = onReveal
+        view.show(games, selectedID: selectedID)
+    }
+
+    static func dismantleNSView(_ view: CoverFlowView, coordinator: ()) { view.stop() }
+}
+
+/// Where a box stands for its distance from the middle, counted in games.
+enum CoverFlowLayout {
+    static let sideYaw: CGFloat = 1.08
+    /// From the side of the box in the middle to the first box beside it, and from there to each next one.
+    static let firstGap: CGFloat = 9.5
+    static let spacing: CGFloat = 6.8
+    /// The width of a box not built yet.
+    static let usualWidth: CGFloat = 14
+    static let sideDepth: CGFloat = -9
+
+    static func place(_ node: SCNNode, offset: CGFloat, middleWidth: CGFloat, spin: CGFloat = 0) {
+        let distance = abs(offset)
+        let side: CGFloat = offset < 0 ? -1 : 1
+        let near = min(distance, 1)
+        let turn = near * near * (3 - 2 * near)
+        node.position = SCNVector3(
+            side * (near * (middleWidth / 2 + firstGap) + max(distance - 1, 0) * spacing),
+            0,
+            turn * sideDepth - max(distance - 1, 0) * 0.5
+        )
+        node.eulerAngles = SCNVector3(0, -side * turn * sideYaw + spin * (1 - near), 0)
+    }
+
+    static func makeScene() -> SCNScene {
+        let scene = SCNScene()
+        scene.lightingEnvironment.contents = studio
+        scene.lightingEnvironment.intensity = 1.2
+
+        let camera = SCNCamera()
+        camera.fieldOfView = 26
+        camera.projectionDirection = .vertical
+        camera.zNear = 5
+        camera.zFar = 200
+        let cameraNode = SCNNode()
+        cameraNode.name = "camera"
+        cameraNode.camera = camera
+        cameraNode.position = SCNVector3(0, 13, 72)
+        cameraNode.look(at: SCNVector3(0, 7.2, 0))
+        scene.rootNode.addChildNode(cameraNode)
+
+        // The studio is dark so its reflection doesn't gray the blacks; most of the light on the covers is this one.
+        let ambient = SCNLight()
+        ambient.type = .ambient
+        ambient.intensity = 620
+        let ambientNode = SCNNode()
+        ambientNode.light = ambient
+        scene.rootNode.addChildNode(ambientNode)
+
+        let key = SCNLight()
+        key.type = .directional
+        key.intensity = 380
+        let keyNode = SCNNode()
+        keyNode.light = key
+        keyNode.eulerAngles = SCNVector3(-0.6, 0.25, 0)
+        scene.rootNode.addChildNode(keyNode)
+        return scene
+    }
+
+    /// A photo studio around the boxes: dark walls, a light ceiling, and a tall soft light on each side,
+    /// which slides over a box's gloss as it turns.
+    static let studio: CGImage? = {
+        let width = 512, height = 256
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return nil }
+        let gray = CGColorSpace(name: CGColorSpace.sRGB)!
+        let walls = CGGradient(colorsSpace: gray, colors: [
+            CGColor(srgbRed: 0.14, green: 0.14, blue: 0.15, alpha: 1),
+            CGColor(srgbRed: 0.24, green: 0.24, blue: 0.25, alpha: 1),
+            CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1),
+        ] as CFArray, locations: [0, 0.5, 1])!
+        context.drawLinearGradient(walls, start: .zero, end: CGPoint(x: 0, y: height), options: [])
+        for center in stride(from: 64, to: width, by: 128) {
+            let light = CGRect(x: center - 16, y: 100, width: 32, height: 100)
+            context.setShadow(offset: .zero, blur: 14, color: CGColor(gray: 1, alpha: 1))
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(light)
+        }
+        return context.makeImage()
+    }()
+}
+
+/// Moves the row. It runs on SceneKit's rendering thread, which holds the scene while it waits for the display:
+/// moving the boxes from the main thread made that thread wait too, a whole frame each time.
+private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
+    struct Box {
+        var node: SCNNode
+        var width: CGFloat
+        var index: Int
+    }
+
+    struct State {
+        /// The game in the middle, with fractions while the row moves, and where it is headed.
+        var position: CGFloat = 0
+        var velocity: CGFloat = 0
+        var target: CGFloat = 0
+        /// The row follows a hand, so it keeps close to it.
+        var isHeld = false
+        /// The turn given by hand to the box in the middle, and its speed on the way back.
+        var spin: CGFloat = 0
+        var spinVelocity: CGFloat = 0
+        var isSpinHeld = false
+        var boxes: [Game.ID: Box] = [:]
+
+        var isSettled: Bool {
+            position == target && velocity == 0 && !isSpinHeld && spin == 0 && spinVelocity == 0
+        }
+
+        mutating func jump(to index: CGFloat) {
+            target = index
+            position = index
+            velocity = 0
+        }
+    }
+
+    /// Called on the main thread as another game reaches the middle, and when the row comes to rest.
+    var onMiddle: @MainActor () -> Void = {}
+    var onRest: @MainActor () -> Void = {}
+
+    private let lock = NSLock()
+    private var state = State()
+    private var shown: [Game.ID: SCNNode] = [:]
+    private var lastTime: TimeInterval = 0
+    private var lastMiddle: Int?
+    /// Frames drawn since the row came to rest. A few follow the last move, so it is on screen before drawing stops.
+    private var restFrames = 0
+    private let reach: CGFloat
+
+    init(reach: Int) {
+        self.reach = CGFloat(reach)
+    }
+
+    @discardableResult
+    func update<Result>(_ change: (inout State) -> Result) -> Result {
+        lock.withLock { change(&state) }
+    }
+
+    func renderer(_ renderer: any SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        guard let root = renderer.scene?.rootNode else { return }
+        let state = lock.withLock {
+            advance(by: lastTime == 0 ? 1 / 60 : time - lastTime)
+            return self.state
+        }
+        lastTime = state.isSettled ? 0 : time
+
+        var leaving: [SCNNode] = []
+        for (id, node) in shown where state.boxes[id]?.node !== node {
+            node.removeFromParentNode()
+            leaving.append(node)
+            shown[id] = nil
+        }
+        // Freeing a box takes a moment too, so it doesn't happen on this thread.
+        if !leaving.isEmpty {
+            let boxes = Leaving(nodes: leaving)
+            leaving = []
+            DispatchQueue.global(qos: .utility).async { _ = boxes }
+        }
+        // While the row moves, the room in the middle goes from one box's width to the next one's.
+        let lower = state.position.rounded(.down)
+        let share = state.position - lower
+        var middleWidth: CGFloat = CoverFlowLayout.usualWidth
+        for box in state.boxes.values {
+            if box.index == Int(lower) { middleWidth += (box.width - CoverFlowLayout.usualWidth) * (1 - share) }
+            if box.index == Int(lower) + 1 { middleWidth += (box.width - CoverFlowLayout.usualWidth) * share }
+        }
+        for (id, box) in state.boxes {
+            let offset = CGFloat(box.index) - state.position
+            CoverFlowLayout.place(box.node, offset: offset, middleWidth: middleWidth, spin: state.spin)
+            if shown[id] == nil {
+                shown[id] = box.node
+                root.addChildNode(box.node)
+            }
+        }
+
+        let middle = Int(state.position.rounded())
+        if middle != lastMiddle {
+            lastMiddle = middle
+            DispatchQueue.main.async { self.onMiddle() }
+        }
+        restFrames = state.isSettled ? restFrames + 1 : 0
+        if restFrames >= 3 {
+            restFrames = 0
+            DispatchQueue.main.async { self.onRest() }
+        }
+    }
+
+    private struct Leaving: @unchecked Sendable {
+        let nodes: [SCNNode]
+    }
+
+    private func advance(by elapsed: TimeInterval) {
+        guard !self.state.isSettled else { return }
+        var state = self.state
+        defer { self.state = state }
+        let time = CGFloat(min(max(elapsed, 0.001), 0.05))
+        // A jump across the library starts close to its end, instead of running past every box.
+        if abs(state.target - state.position) > reach {
+            state.position = state.target - (state.target > state.position ? reach : -reach)
+        }
+        Self.spring(&state.position, &state.velocity, to: state.target, stiffness: state.isHeld ? 30 : 11, time: time)
+        if !state.isSpinHeld { Self.spring(&state.spin, &state.spinVelocity, to: 0, stiffness: 8, time: time) }
+    }
+
+    /// One frame of a critically damped spring, solved exactly so it stays stable at any frame rate.
+    private static func spring(_ value: inout CGFloat, _ velocity: inout CGFloat, to target: CGFloat, stiffness: CGFloat, time: CGFloat) {
+        let offset = value - target
+        let push = velocity + stiffness * offset
+        let decay = exp(-stiffness * time)
+        value = target + (offset + push * time) * decay
+        velocity = (velocity - stiffness * push * time) * decay
+        if abs(value - target) < 0.0005, abs(velocity) < 0.005 {
+            value = target
+            velocity = 0
+        }
+    }
+}
+
+final class CoverFlowView: SCNView {
+    var canLaunch = true
+    var onSelect: (Game.ID) -> Void = { _ in }
+    var onLaunch: (Game.ID) -> Void = { _ in }
+    var onReveal: (Game.ID) -> Void = { _ in }
+
+    /// A box in the scene or on its way there.
+    private struct Slot {
+        var content: GameBoxContent
+        var node: SCNNode?
+        var width = CoverFlowLayout.usualWidth
+        var task: Task<Void, Never>?
+    }
+
+    private var games: [Game] = []
+    private var indexes: [Game.ID: Int] = [:]
+    private var slots: [Game.ID: Slot] = [:]
+    /// The last selection this view was given or reported, so its own reports coming back don't move the row.
+    private var selectedID: Game.ID?
+
+    private let stage: CoverFlowStage
+    private enum Drag { case spin, row }
+    private var drag: Drag?
+    private var dragged = false
+    private var scrollEnd: DispatchWorkItem?
+
+    /// Boxes on each side of the middle that are built ahead; the ones past `keepReach` are let go.
+    private static let buildReach = 9
+    private static let keepReach = 13
+    private let pointsPerGame: CGFloat = 90
+
+    init() {
+        stage = CoverFlowStage(reach: Self.buildReach)
+        super.init(frame: .zero, options: nil)
+        scene = CoverFlowLayout.makeScene()
+        pointOfView = scene?.rootNode.childNode(withName: "camera", recursively: false)
+        backgroundColor = .clear
+        antialiasingMode = .multisampling4X
+        autoenablesDefaultLighting = false
+        allowsCameraControl = false
+        stage.onMiddle = { [weak self] in self?.fill() }
+        stage.onRest = { [weak self] in
+            guard let self, self.stage.update({ $0.isSettled }) else { return }
+            self.rendersContinuously = false
+        }
+        delegate = stage
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ newGames: [Game], selectedID newSelection: Game.ID?) {
+        let changed = newGames != games
+        if changed {
+            games = newGames
+            indexes = Dictionary(newGames.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+        guard changed || newSelection != selectedID else { return }
+        let isFirst = selectedID == nil
+        let moved = newSelection != selectedID
+        selectedID = newSelection
+        let last = CGFloat(max(games.count - 1, 0))
+        let index = newSelection.flatMap { indexes[$0] }
+        let jumps = isFirst || (changed && !moved) || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        scrollEnd?.cancel()
+        stage.update { state in
+            state.isHeld = false
+            if let index {
+                state.target = CGFloat(index)
+                if jumps { state.jump(to: CGFloat(index)) }
+            } else {
+                // The selected game is filtered out. The row shows the one nearest to where it was, still not selected.
+                state.jump(to: min(max(state.target.rounded(), 0), last))
+            }
+            if moved {
+                state.spin = 0
+                state.spinVelocity = 0
+            }
+        }
+        fill()
+        wake()
+    }
+
+    func stop() {
+        rendersContinuously = false
+        scrollEnd?.cancel()
+        slots.values.forEach { $0.task?.cancel() }
+    }
+
+    // MARK: Boxes
+
+    /// Builds the boxes near the middle and lets the far ones go.
+    private func fill() {
+        let middle = Int(stage.update { $0.position }.rounded())
+        for (id, slot) in slots {
+            if let index = indexes[id], abs(index - middle) <= Self.keepReach { continue }
+            slot.task?.cancel()
+            slots[id] = nil
+        }
+        // From the middle out, so the boxes in view come first.
+        for step in 0...Self.buildReach {
+            for index in step == 0 ? [middle] : [middle + step, middle - step] where games.indices.contains(index) {
+                prepare(games[index])
+            }
+        }
+        arrange()
+    }
+
+    /// Hands the stage the boxes that are ready, each at its game's place in the row.
+    private func arrange() {
+        var boxes: [Game.ID: CoverFlowStage.Box] = [:]
+        for (id, slot) in slots {
+            guard let node = slot.node, let index = indexes[id] else { continue }
+            boxes[id] = CoverFlowStage.Box(node: node, width: slot.width, index: index)
+        }
+        stage.update { $0.boxes = boxes }
+    }
+
+    private func upload(_ box: GameBox.Built) async {
+        await withCheckedContinuation { continuation in
+            prepare([box.node]) { _ in continuation.resume() }
+        }
+    }
+
+    private func prepare(_ game: Game) {
+        let content = GameBoxContent(game: game)
+        guard slots[game.id]?.content != content else { return }
+        slots[game.id]?.task?.cancel()
+        // An edited game keeps its old box until the new one is ready.
+        let old = slots[game.id]?.node
+        let width = slots[game.id]?.width ?? CoverFlowLayout.usualWidth
+        let task = Task { [weak self] in
+            let built = await Task.detached(priority: .userInitiated) { GameBox.build(content) }.value
+            // Its textures go to the graphics card before it joins the scene, so the row doesn't stutter as it appears.
+            await self?.upload(built)
+            guard !Task.isCancelled, let self, self.slots[game.id]?.content == content else { return }
+            built.node.name = game.id
+            self.slots[game.id]?.node = built.node
+            self.slots[game.id]?.width = built.width
+            self.slots[game.id]?.task = nil
+            self.arrange()
+            self.wake()
+        }
+        slots[game.id] = Slot(content: content, node: old, width: width, task: task)
+    }
+
+    // MARK: Motion
+
+    /// Frames are drawn from here until the stage reports it is at rest.
+    private func wake() {
+        rendersContinuously = true
+    }
+
+    /// Moves the row by hand, a little past its ends at most, and selects the game that reaches the middle.
+    private func scrub(by amount: CGFloat) {
+        guard !games.isEmpty else { return }
+        let end = CGFloat(games.count) - 0.6
+        let target = stage.update { state in
+            state.isHeld = true
+            state.target = min(max(state.target + amount, -0.4), end)
+            return state.target
+        }
+        select(Int(target.rounded()))
+        wake()
+    }
+
+    /// Lets the row come to rest on the nearest game.
+    private func settle() {
+        let last = CGFloat(max(games.count - 1, 0))
+        stage.update { state in
+            state.isHeld = false
+            state.target = min(max(state.target.rounded(), 0), last)
+        }
+        wake()
+    }
+
+    private func select(_ index: Int) {
+        guard games.indices.contains(index), games[index].id != selectedID else { return }
+        selectedID = games[index].id
+        onSelect(games[index].id)
+    }
+
+    private func go(to index: Int) {
+        let jumps = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        stage.update { state in
+            state.isHeld = false
+            state.target = CGFloat(index)
+            if jumps { state.jump(to: CGFloat(index)) }
+        }
+        select(index)
+        wake()
+    }
+
+    /// The game the row rests on or is headed to.
+    private var headed: Int { Int(stage.update { $0.target }.rounded()) }
+
+    // MARK: Events
+
+    private func index(at event: NSEvent) -> Int? {
+        let point = convert(event.locationInWindow, from: nil)
+        for hit in hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue]) {
+            var node: SCNNode? = hit.node
+            while let current = node {
+                if current.name == GameBox.reflectionName { break }
+                if let name = current.name, let index = indexes[name] { return index }
+                node = current.parent
+            }
+        }
+        return nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragged = false
+        let hit = index(at: event)
+        if event.clickCount == 2, let hit, games[hit].id == selectedID {
+            onLaunch(games[hit].id)
+            return
+        }
+        drag = hit != nil && hit == headed ? .spin : .row
+        if drag == .spin {
+            stage.update { state in
+                state.isSpinHeld = true
+                state.spinVelocity = 0
+            }
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let drag else { return }
+        if !dragged, abs(event.deltaX) < 1 { return }
+        dragged = true
+        switch drag {
+        case .spin:
+            let turn = event.deltaX * 0.011
+            stage.update { $0.spin += turn }
+            wake()
+        case .row:
+            scrub(by: -event.deltaX / pointsPerGame)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let ended = drag
+        drag = nil
+        if ended == .row, !dragged {
+            if let hit = index(at: event) { go(to: hit) }
+        } else if ended == .row {
+            settle()
+        } else if ended == .spin {
+            // Back to the front the short way, even after more than half a turn.
+            stage.update { state in
+                state.isSpinHeld = false
+                state.spin = state.spin.remainder(dividingBy: 2 * .pi)
+            }
+            wake()
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+        guard event.hasPreciseScrollingDeltas else {
+            // A wheel moves by one game a notch.
+            if delta != 0 { go(to: min(max(headed + (delta > 0 ? -1 : 1), 0), max(games.count - 1, 0))) }
+            return
+        }
+        scrollEnd?.cancel()
+        if delta != 0 { scrub(by: -delta / pointsPerGame) }
+        // Momentum events follow a lifted finger, so the row rests only once they stop too.
+        let end = DispatchWorkItem { [weak self] in self?.settle() }
+        scrollEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: end)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let index = index(at: event) else { return nil }
+        let game = games[index]
+        go(to: index)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let play = NSMenuItem(title: "Play", action: #selector(playFromMenu), keyEquivalent: "")
+        play.isEnabled = canLaunch
+        let reveal = NSMenuItem(title: "Show in Finder", action: #selector(revealFromMenu), keyEquivalent: "")
+        for item in [play, reveal] {
+            item.target = self
+            item.representedObject = game.id
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func playFromMenu(_ item: NSMenuItem) {
+        if let id = item.representedObject as? Game.ID { onLaunch(id) }
+    }
+
+    @objc private func revealFromMenu(_ item: NSMenuItem) {
+        if let id = item.representedObject as? Game.ID { onReveal(id) }
+    }
+}

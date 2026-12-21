@@ -5,6 +5,7 @@ import SwiftUI
 enum LibraryLayout: String, Hashable {
     case grid
     case list
+    case coverFlow
 }
 
 struct ContentView: View {
@@ -112,6 +113,7 @@ struct ContentView: View {
                 columnChanges: columnChanges,
                 isRunning: model.isRunning,
                 searchOwnsFocus: searchOwnsFocus,
+                isWide: layout != .list,
                 isGrid: layout == .grid,
                 selectedRow: displayed.firstIndex { model.selection.contains($0.id) }
             ) {
@@ -266,6 +268,9 @@ struct ContentView: View {
             Image(systemName: "list.bullet")
                 .accessibilityLabel("List")
                 .tag(LibraryLayout.list)
+            Image(systemName: "cube")
+                .accessibilityLabel("Cover Flow")
+                .tag(LibraryLayout.coverFlow)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -353,6 +358,18 @@ struct ContentView: View {
                 .opacity(layout == .grid ? 1 : 0)
                 .allowsHitTesting(layout == .grid)
             }
+            if layout == .coverFlow || fadingLayout == .coverFlow {
+                CoverFlow(
+                    games: displayed,
+                    selection: $model.selection,
+                    finalWidth: windowWidth,
+                    canLaunch: !model.isRunning,
+                    onLaunch: { model.launch(ids: $0) },
+                    onReveal: { model.reveal(ids: $0) }
+                )
+                .opacity(layout == .coverFlow ? 1 : 0)
+                .allowsHitTesting(layout == .coverFlow)
+            }
 
             if displayed.isEmpty && !model.isScanning {
                 ContentUnavailableView(
@@ -429,10 +446,11 @@ struct ContentView: View {
     private func moveSelection(_ arrow: ArrowKey) -> Int? {
         let delta: Int
         switch (layout, arrow) {
+        case (.coverFlow, .up), (.coverFlow, .down): return nil
         case (_, .up): delta = layout == .grid ? -gridColumns : -1
         case (_, .down): delta = layout == .grid ? gridColumns : 1
-        case (.grid, .left): delta = -1
-        case (.grid, .right): delta = 1
+        case (.grid, .left), (.coverFlow, .left): delta = -1
+        case (.grid, .right), (.coverFlow, .right): delta = 1
         case (.list, .left), (.list, .right): return nil
         }
         let rows = displayed
@@ -577,6 +595,8 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
     var columnChanges: Int
     var isRunning: Bool
     var searchOwnsFocus: Bool
+    /// The grid or Cover Flow, which take the whole window without the inspector.
+    var isWide: Bool
     var isGrid: Bool
     var selectedRow: Int?
     var onLaunch: () -> Void
@@ -606,14 +626,16 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.isRunning = isRunning
         nsView.searchOwnsFocus = searchOwnsFocus
         nsView.selectedRow = selectedRow
+        // The grid first: a switch to a wide layout reads it.
         nsView.isGrid = isGrid
+        nsView.isWide = isWide
         if nsView.appliedColumnChanges != columnChanges {
             nsView.appliedColumnChanges = columnChanges
             DispatchQueue.main.async { nsView.applyColumnRules() }
         }
         if nsView.appliedCenter != listCenter {
             nsView.appliedCenter = listCenter
-            if !isGrid { nsView.centerSelectedRow() }
+            if !isWide { nsView.centerSelectedRow() }
         }
         guard nsView.appliedClaim != listClaim else { return }
         nsView.appliedClaim = listClaim
@@ -636,9 +658,16 @@ private final class LaunchKeyView: NSView {
     var searchOwnsFocus = false
     /// The selected game's row in the list, taken from the library: a table just put back in the window takes its selection later.
     var selectedRow: Int?
+    /// The grid scrolls under the title bar; Cover Flow doesn't, so it never shows the frosted edge.
     var isGrid = false {
         didSet {
-            if isGrid != oldValue {
+            if isGrid != oldValue, isWide { fitTitlebarBackground() }
+        }
+    }
+    /// The inspector is hidden, for the grid or Cover Flow.
+    var isWide = false {
+        didSet {
+            if isWide != oldValue {
                 layoutSwitchEnd = CACurrentMediaTime() + 0.8
                 fitTitlebarBackground()
                 holdToolbarGlass()
@@ -646,7 +675,7 @@ private final class LaunchKeyView: NSView {
                 fitListBackdrops()
                 holdGridPocket()
                 showRunningLight()
-                if !isGrid { centerSelectedRow() }
+                if !isWide { centerSelectedRow() }
             }
         }
     }
@@ -851,7 +880,7 @@ private final class LaunchKeyView: NSView {
     private func coverInspectorEdge() {
         edgeCover?.removeFromSuperview()
         edgeCover = nil
-        guard isGrid, let window, let frame = window.contentView?.superview,
+        guard isWide, let window, let frame = window.contentView?.superview,
               let titlebar = firstSubview(named: "NSTitlebarView", in: frame),
               let toolbar = firstSubview(named: "NSToolbarView", in: titlebar),
               let inspector = widestVerticalSplit(in: window.contentView)?.arrangedSubviews.last,
@@ -892,7 +921,7 @@ private final class LaunchKeyView: NSView {
         for view in scroll.subviews {
             let name = NSStringFromClass(type(of: view))
             guard view is NSVisualEffectView || name.contains("NSScrollPocket") else { continue }
-            view.isHidden = isGrid
+            view.isHidden = isWide
         }
     }
 
@@ -1182,7 +1211,7 @@ private final class LaunchKeyView: NSView {
             onSearchClick()
             return event
         }
-        if isGrid, window?.firstResponder is NSTextView {
+        if isWide, window?.firstResponder is NSTextView {
             window?.makeFirstResponder(nil)
             onTableClick()
         }

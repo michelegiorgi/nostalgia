@@ -19,7 +19,8 @@ UI copy, the README, and commit subjects are English. A commit subject is only a
 - Changing the Settings window or its panes: [docs/adr/0012-settings.md](docs/adr/0012-settings.md)
 - Changing updates or how a release is published: [docs/adr/0014-updates.md](docs/adr/0014-updates.md)
 - Changing the first launch or the setup window: [docs/adr/0013-setup.md](docs/adr/0013-setup.md)
-- Changing the grid or the switch between list and grid: [docs/adr/0009-grid.md](docs/adr/0009-grid.md)
+- Changing the grid or the switch between layouts: [docs/adr/0009-grid.md](docs/adr/0009-grid.md)
+- Changing Cover Flow or the 3D boxes: [docs/adr/0016-cover-flow.md](docs/adr/0016-cover-flow.md)
 - Writing interface text, a commit, or the README: [docs/adr/0006-language.md](docs/adr/0006-language.md)
 - Naming a game, system, boot file, or the inspector: [GLOSSARY.md](GLOSSARY.md)
 
