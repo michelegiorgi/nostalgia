@@ -31,7 +31,7 @@ struct CoverFlow: View {
                     GeometryReader { area in
                         caption
                             .frame(maxWidth: .infinity)
-                            .offset(y: area.size.height * CoverFlowLayout.captionLine)
+                            .offset(y: CoverFlowLayout.captionTop(in: area.size.height))
                     }
                     .allowsHitTesting(false)
                 }
@@ -95,15 +95,41 @@ enum CoverFlowLayout {
     private static let fieldOfView: CGFloat = 26
     private static let eye = SCNVector3(0, 13, 72)
     private static let aim = SCNVector3(0, 7.2, 0)
-    /// Where the foot of the box in the middle is in the view, as a share of its height from the top.
-    /// The field of view is vertical, so it is the same at any size.
+    /// The boxes grow with the view up to this height, that of a window 880 points tall. In a taller one they keep
+    /// their size, and a wider one shows more of them.
+    static let fullHeight: CGFloat = 796
+    /// Where the foot of the box in the middle is, as a share of the view's height from the top, up to `fullHeight`.
     static let floorLine: CGFloat = {
         let front: CGFloat = 1.2
         let below = atan(eye.y / (eye.z - front)) - atan((eye.y - aim.y) / eye.z)
         return 0.5 + tan(below) / tan(fieldOfView / 2 * .pi / 180) / 2
     }()
-    /// Where the caption starts, partway down the reflection, which grows with the view too.
-    static let captionLine = floorLine + 0.11
+    /// Where the caption starts, partway down the reflection. The camera's aim is always in the middle of the view,
+    /// so past `fullHeight` the caption keeps its distance from there, as the boxes do.
+    static func captionTop(in height: CGFloat) -> CGFloat {
+        height / 2 + (floorLine + 0.11 - 0.5) * min(height, fullHeight)
+    }
+
+    /// The vertical field of view, in degrees. Past `fullHeight` it opens as the view grows, which keeps the boxes' size.
+    static func fieldOfView(height: CGFloat) -> CGFloat {
+        let half = tan(fieldOfView / 2 * .pi / 180) * max(height / fullHeight, 1)
+        return atan(half) * 2 * 180 / .pi
+    }
+
+    /// How many games on each side of the middle are in a view of this size, the last one in part.
+    static func visibleReach(in size: CGSize) -> Int {
+        guard size.width > 0, size.height > 0 else { return 0 }
+        let focal = min(size.height, fullHeight) / 2 / tan(fieldOfView / 2 * .pi / 180)
+        let edge = size.width / 2 / focal
+        var reach = 0
+        while reach < 40 {
+            let next = CGFloat(reach)
+            let near = usualWidth / 2 + firstGap + next * spacing - usualWidth / 2 * cos(sideYaw)
+            if near / (eye.z - sideDepth + next * 0.5) > edge { break }
+            reach += 1
+        }
+        return reach
+    }
 
     static func place(_ node: SCNNode, offset: CGFloat, middleWidth: CGFloat, spin: CGFloat = 0) {
         let distance = abs(offset)
@@ -198,6 +224,8 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
         var spin: CGFloat = 0
         var spinVelocity: CGFloat = 0
         var isSpinHeld = false
+        /// How far a jump runs: the boxes built on each side.
+        var reach: CGFloat
         var boxes: [Game.ID: Box] = [:]
 
         var isSettled: Bool {
@@ -216,16 +244,15 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
     var onRest: @MainActor () -> Void = {}
 
     private let lock = NSLock()
-    private var state = State()
+    private var state: State
     private var shown: [Game.ID: SCNNode] = [:]
     private var lastTime: TimeInterval = 0
     private var lastMiddle: Int?
     /// Frames drawn since the row came to rest. A few follow the last move, so it is on screen before drawing stops.
     private var restFrames = 0
-    private let reach: CGFloat
 
     init(reach: Int) {
-        self.reach = CGFloat(reach)
+        state = State(reach: CGFloat(reach))
     }
 
     @discardableResult
@@ -292,8 +319,8 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
         defer { self.state = state }
         let time = CGFloat(min(max(elapsed, 0.001), 0.05))
         // A jump across the library starts close to its end, instead of running past every box.
-        if abs(state.target - state.position) > reach {
-            state.position = state.target - (state.target > state.position ? reach : -reach)
+        if abs(state.target - state.position) > state.reach {
+            state.position = state.target - (state.target > state.position ? state.reach : -state.reach)
         }
         Self.spring(&state.position, &state.velocity, to: state.target, stiffness: state.isHeld ? 30 : 11, time: time)
         if !state.isSpinHeld { Self.spring(&state.spin, &state.spinVelocity, to: 0, stiffness: 8, time: time) }
@@ -339,13 +366,15 @@ final class CoverFlowView: SCNView {
     private var dragged = false
     private var scrollEnd: DispatchWorkItem?
 
-    /// Boxes on each side of the middle that are built ahead; the ones past `keepReach` are let go.
-    private static let buildReach = 9
-    private static let keepReach = 13
+    /// Boxes on each side of the middle that are built ahead: those in view and two more, so a wide window has no
+    /// empty ends. The ones past `keepReach` are let go.
+    private var buildReach = CoverFlowView.leastReach
+    private var keepReach: Int { buildReach + 4 }
+    private static let leastReach = 9
     private let pointsPerGame: CGFloat = 90
 
     init() {
-        stage = CoverFlowStage(reach: Self.buildReach)
+        stage = CoverFlowStage(reach: Self.leastReach)
         super.init(frame: .zero, options: nil)
         scene = CoverFlowLayout.makeScene()
         pointOfView = scene?.rootNode.childNode(withName: "camera", recursively: false)
@@ -364,6 +393,20 @@ final class CoverFlowView: SCNView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        guard changed, newSize.width > 0, newSize.height > 0 else { return }
+        pointOfView?.camera?.fieldOfView = CoverFlowLayout.fieldOfView(height: newSize.height)
+        let reach = max(Self.leastReach, CoverFlowLayout.visibleReach(in: newSize) + 2)
+        if reach != buildReach {
+            buildReach = reach
+            stage.update { $0.reach = CGFloat(reach) }
+            if !games.isEmpty { fill() }
+        }
+        wake()
     }
 
     func show(_ newGames: [Game], selectedID newSelection: Game.ID?) {
@@ -410,12 +453,12 @@ final class CoverFlowView: SCNView {
     private func fill() {
         let middle = Int(stage.update { $0.position }.rounded())
         for (id, slot) in slots {
-            if let index = indexes[id], abs(index - middle) <= Self.keepReach { continue }
+            if let index = indexes[id], abs(index - middle) <= keepReach { continue }
             slot.task?.cancel()
             slots[id] = nil
         }
         // From the middle out, so the boxes in view come first.
-        for step in 0...Self.buildReach {
+        for step in 0...buildReach {
             for index in step == 0 ? [middle] : [middle + step, middle - step] where games.indices.contains(index) {
                 prepare(games[index])
             }

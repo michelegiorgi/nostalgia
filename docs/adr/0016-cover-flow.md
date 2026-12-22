@@ -17,4 +17,6 @@ The scene is SceneKit. Apple no longer develops it and points to RealityKit, but
 
 A cover facing forward has the colors of its image. The lights alone brightened it, black to 31 of 255 and middle gray from 128 to 144, so the prints take that back; the figures were measured with gray covers and hold only for these lights.
 
-Only the boxes near the middle are kept, built off the main thread and uploaded to the graphics card before they join the row. The boxes are moved on SceneKit's rendering thread: moved from the main thread, each step waited for the display, and one frame in twenty took 42 ms instead of 18. Frames are drawn only while something moves, and for a few more once it rests.
+The boxes grow with the window's height up to a window 880 points tall, which leaves the row 796. In a taller one they keep that size, in the middle of the height, and the caption keeps its place under them; a wider window shows more games at the sides. The camera's field of view opens past that height, so the boxes don't change shape.
+
+Only the boxes near the middle are kept, built off the main thread and uploaded to the graphics card before they join the row. At least nine on each side are built, and in a wide window those in view and two more, so the row has no empty ends. The boxes are moved on SceneKit's rendering thread: moved from the main thread, each step waited for the display, and one frame in twenty took 42 ms instead of 18. Frames are drawn only while something moves, and for a few more once it rests.
