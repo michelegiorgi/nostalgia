@@ -33,6 +33,7 @@ struct ContentView: View {
     @State private var listRebuiltForWindow = false
     @State private var searchOwnsFocus = false
     @State private var inset = InsetWidth()
+    @State private var isReturningToList = false
     @State private var monitors = MonitorFrame.connected()
     /// Files are being dragged over the library.
     @State private var isDropTargeted = false
@@ -58,7 +59,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: isDropTargeted)
-        .frame(minWidth: 680, minHeight: 440)
+        .frame(minWidth: minimumWidth, minHeight: 440)
         .navigationTitle("Nostalgia")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -133,7 +134,7 @@ struct ContentView: View {
         }
         .background(DefaultWindowFrame(resets: model.viewResets))
         .onChange(of: model.viewResets) {
-            layout = .list
+            if layout != .list { returnToList { layout = .list } }
             sortOrder = [KeyPathComparator(\Game.title)]
             columns = TableColumnCustomization<Game>()
             ListColumns.save(columns)
@@ -216,6 +217,23 @@ struct ContentView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
     }
 
+    /// The toolbar always has room for all its items, or macOS folds Play and Settings into an overflow menu. Beside the
+    /// inspector they sit over it; without it the content holds them too. The wider minimum waits for the inspector to
+    /// finish sliding out, since until then it would push the window wider.
+    private var minimumWidth: CGFloat {
+        layout != .list && fadingLayout == nil && !isReturningToList ? 860 : 680
+    }
+
+    /// The wider minimum goes first and the inspector comes in on the next pass. In one pass they add up,
+    /// and the window grows to hold both.
+    private func returnToList(_ change: @escaping () -> Void) {
+        isReturningToList = true
+        DispatchQueue.main.async {
+            change()
+            isReturningToList = false
+        }
+    }
+
     /// Play with the display choices behind its own menu indicator, like Safari's sidebar button.
     /// While an emulator runs it stays the same control, so the divider and the width stay too:
     /// the icon becomes Stop and the toolbar swaps the indicator for a red light (see `RunningLightView`).
@@ -292,8 +310,17 @@ struct ContentView: View {
             get: { layout },
             set: { newLayout in
                 guard newLayout != layout else { return }
-                fadingLayout = layout
-                layout = newLayout
+                guard newLayout == .list else {
+                    fadingLayout = layout
+                    layout = newLayout
+                    return
+                }
+                returnToList {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        fadingLayout = layout
+                        layout = .list
+                    }
+                }
             }
         )
     }
@@ -1078,7 +1105,7 @@ private final class LaunchKeyView: NSView {
         // whenever Play can't be measured. A toolbar without room for all its items, as at launch, leaves Play at its
         // leading end, and that is no measure.
         if let play = playAnchor(in: window), play.convert(play.bounds, to: nil).minX > window.frame.width / 2 {
-            trailingRoom = window.frame.width - play.convert(play.bounds, to: nil).minX
+            if let room = roomFromPlay(play, in: window) { trailingRoom = room }
             if let extra = searchGapExtra(in: window, play: play) { searchGapExtra = extra }
         }
         guard let trailingRoom else {
@@ -1106,6 +1133,22 @@ private final class LaunchKeyView: NSView {
             self?.onInspectorWidth(width)
         }
         checkInspectorWidth(width)
+    }
+
+    /// From Play to the window's trailing edge. While the window is resized the toolbar can still be laid out for the
+    /// width before, so Play is measured to the end of the last item, and only the small margin after it to the window.
+    /// Measured to the window, a quick resize made the inset too wide, and Play and Settings fell out of the toolbar.
+    private func roomFromPlay(_ play: NSView, in window: NSWindow) -> CGFloat? {
+        guard let toolbar = firstSubview(named: "NSToolbarView", in: window.contentView?.superview ?? play) else { return nil }
+        var end: CGFloat = 0
+        func walk(_ view: NSView) {
+            if NSStringFromClass(type(of: view)) == "NSToolbarItemViewer" { end = max(end, view.convert(view.bounds, to: nil).maxX) }
+            view.subviews.forEach(walk)
+        }
+        walk(toolbar)
+        let margin = window.frame.width - end
+        guard margin >= 0, margin <= 12 else { return nil }
+        return window.frame.width - play.convert(play.bounds, to: nil).minX
     }
 
     /// The toolbar leaves a narrower gap between search and the inset than between the layout switch and search.
