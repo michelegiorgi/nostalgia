@@ -800,7 +800,7 @@ private final class LaunchKeyView: NSView {
 
     /// Places the toolbar inset, the title bar background, and the running light for the window as it is now shown.
     private func settleWindow() {
-        widthRetryDeadline = CACurrentMediaTime() + 3
+        widthRetryDeadline = CACurrentMediaTime() + 10
         widthChecks = 0
         reportInspectorWidth()
         fitTitlebarBackground()
@@ -1063,12 +1063,17 @@ private final class LaunchKeyView: NSView {
             return
         }
         // The room Play and Settings take. It doesn't change as the inspector slides, so the last measure stands in
-        // whenever Play can't be measured.
-        if let play = playAnchor(in: window) {
+        // whenever Play can't be measured. A toolbar without room for all its items, as at launch, leaves Play at its
+        // leading end, and that is no measure.
+        if let play = playAnchor(in: window), play.convert(play.bounds, to: nil).minX > window.frame.width / 2 {
             trailingRoom = window.frame.width - play.convert(play.bounds, to: nil).minX
             if let extra = searchGapExtra(in: window, play: play) { searchGapExtra = extra }
         }
         guard let trailingRoom else {
+            // The first inset is too wide for the toolbar to place Play. Without it Play is placed, and then measured.
+            DispatchQueue.main.async { [weak self] in
+                self?.onInspectorWidth(0)
+            }
             retryInspectorWidth()
             return
         }
