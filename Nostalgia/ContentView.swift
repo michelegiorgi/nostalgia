@@ -137,6 +137,7 @@ struct ContentView: View {
             sortOrder = [KeyPathComparator(\Game.title)]
             columns = TableColumnCustomization<Game>()
             ListColumns.save(columns)
+            ColumnShares.reset()
             tableGeneration += 1
             Task {
                 // The new table is in the window on the next pass; its column rules apply then.
@@ -396,38 +397,38 @@ struct ContentView: View {
     private var table: some View {
         Table(displayed, selection: $model.selection, sortOrder: $sortOrder, columnCustomization: $columns) {
             TableColumn("Year", value: \.yearText)
-                .width(min: 48, ideal: 48, max: 72)
+                .width(min: 48, ideal: 48)
                 .customizationID("year")
-            TableColumn(ListColumns.spareWidthTitle, value: \.title)
+            TableColumn("Game", value: \.title)
                 .width(min: 180, ideal: 300)
                 .customizationID("game")
                 .disabledCustomizationBehavior(.visibility)
             TableColumn("Developer", value: \.developerText)
-                .width(min: 110, ideal: 166, max: 280)
+                .width(min: 110, ideal: 166)
                 .customizationID("developer")
             TableColumn("System", value: \.systemTitle)
-                .width(min: 110, ideal: 122, max: 170)
+                .width(min: 110, ideal: 122)
                 .customizationID("system")
             TableColumn("Publisher", value: \.publisherText)
-                .width(min: 110, ideal: 170, max: 280)
+                .width(min: 110, ideal: 170)
                 .customizationID("publisher")
                 .defaultVisibility(.hidden)
             TableColumn("Genre", value: \.genreText)
-                .width(min: 90, ideal: 140, max: 220)
+                .width(min: 90, ideal: 140)
                 .customizationID("genre")
                 .defaultVisibility(.hidden)
             TableColumn("Last Played", value: \.lastPlayedOrder) { game in
                 Text(game.lastPlayedText)
             }
-                .width(min: 90, ideal: 110, max: 160)
+                .width(min: 90, ideal: 110)
                 .customizationID("lastPlayed")
                 .defaultVisibility(.hidden)
             TableColumn("Emulator", value: \.emulatorText)
-                .width(min: 80, ideal: 100, max: 140)
+                .width(min: 80, ideal: 100)
                 .customizationID("emulator")
                 .defaultVisibility(.hidden)
             TableColumn("Format", value: \.format)
-                .width(min: 64, ideal: 72, max: 96)
+                .width(min: 64, ideal: 72)
                 .customizationID("format")
                 .defaultVisibility(.hidden)
             TableColumn("File", value: \.fileName)
@@ -682,6 +683,7 @@ private final class LaunchKeyView: NSView {
     var onWindowShown: () -> Void = {}
     private var windowShown = false
     private let runningLight = RunningLightView()
+    private let columnFitter = ColumnFitter()
     var isRunning = false {
         didSet { if isRunning != oldValue { showRunningLight() } }
     }
@@ -698,6 +700,7 @@ private final class LaunchKeyView: NSView {
     var isWide = false {
         didSet {
             if isWide != oldValue {
+                columnFitter.isPaused = isWide
                 layoutSwitchEnd = CACurrentMediaTime() + 0.8
                 fitTitlebarBackground()
                 holdToolbarGlass()
@@ -1285,9 +1288,7 @@ private final class LaunchKeyView: NSView {
     }
 
     /// Runs after every change to the columns, since they can be moved and hidden.
-    /// Only the first visible column loses its leading separator. Only Game follows the list's width:
-    /// the others change width only when the user drags them, so a wider or narrower window never
-    /// redistributes them and a saved width stays as it was left.
+    /// Only the first visible column loses its leading separator. The widths are the fitter's.
     func applyColumnRules() {
         guard let table = findTable(in: window?.contentView) as? NSTableView else { return }
         let first = table.tableColumns.first { !$0.isHidden }
@@ -1297,10 +1298,8 @@ private final class LaunchKeyView: NSView {
             } else {
                 LeadingEdgeClip.remove(from: column.headerCell)
             }
-            column.resizingMask = column.title == ListColumns.spareWidthTitle
-                ? [.autoresizingMask, .userResizingMask]
-                : .userResizingMask
         }
+        columnFitter.attach(to: table)
         table.headerView?.needsDisplay = true
     }
 
@@ -1524,8 +1523,6 @@ private struct DefaultWindowFrame: NSViewRepresentable {
 /// turned on from the header's menu.
 private enum ListColumns {
     private static let key = "nostalgia.listColumns"
-    /// The column that takes the spare width. See `LaunchKeyView.applyColumnRules()`.
-    static let spareWidthTitle = "Game"
 
     static func load() -> TableColumnCustomization<Game> {
         guard let data = UserDefaults.standard.data(forKey: key),
