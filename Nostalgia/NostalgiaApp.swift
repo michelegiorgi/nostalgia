@@ -80,6 +80,12 @@ private struct MainWindow: View {
             openWindow(id: "setup")
             dismissWindow(id: "main")
         }
+        .task {
+            // The saved library is shown, with its selection in view, before the scan starts.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            library.syncAtLaunch()
+        }
     }
 }
 

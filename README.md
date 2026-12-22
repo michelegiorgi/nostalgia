@@ -13,7 +13,7 @@ Nostalgia does not condone piracy. It includes no games and no BIOS files, and i
 - Starts a game straight from Nostalgia, in a window or full screen, with no emulator to open first
 - Shows the library as a list, as a grid of covers, or as a row of 3D boxes, each in its system's packaging
 - Filters by system and searches by title
-- Syncs the library when you add or remove games, or rebuilds it from scratch
+- Syncs the library at launch or when you ask, or rebuilds it from scratch
 - Adds games dragged onto the window to the right emulator's folder, recognising the system from the file
 - Lets you edit the title, details, and cover of any game
 - Sets itself up on first launch, with the installed emulators found and their game folders filled in

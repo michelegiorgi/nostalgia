@@ -1,15 +1,19 @@
 # Library store
 
-Nostalgia keeps its library in `Application Support/Nostalgia/Library.json`: one entry per game with the boot file's path, the system, the title, the full arcade name, the year, developer, publisher, genre, the path of the cover image, and Last Played. Opening the app reads only this file. No folder is scanned and no source is matched, so the list, its columns, and the covers are there at once. Matching every game against DuckStation, OpenVGDB, and Wikidata after each scan took seconds on every launch, while the covers, read from a cache, showed immediately.
+Nostalgia keeps its library in `Application Support/Nostalgia/Library.json`: one entry per game with the boot file's path, the system, the title, the full arcade name, the year, developer, publisher, genre, the path of the cover image, and Last Played. Opening the app reads only this file, so the list, its columns, and the covers are there at once; the folders are synced in the background after that. Matching every game against DuckStation, OpenVGDB, and Wikidata after each scan took seconds on every launch, while the covers, read from a cache, showed immediately.
 
 A JSON file was chosen over SQLite: a library of a few thousand games reads in milliseconds, and nothing queries it but the app itself. A file in another format version is not read, and the app rebuilds the library as on a first launch.
 
 ## Sync and Rebuild
 
-Settings has two buttons in its Reset pane, each with a line of text under it saying what it does; see [0012](0012-settings.md).
+Sync Library is a button in the toolbar of Settings and Rebuild Library… is in its Advanced pane; see [0012](0012-settings.md).
 
-- **Sync Library** scans the folders, adds the games that are not in the library yet, and looks up the details and cover of those games only. It removes the games whose file is gone, deleted, renamed, or moved out of the folders. Every other game is left as it is, edits included. The game is its path, so a renamed file is a new game. The Library menu's Sync Library, ⌘R, and the sync button in Settings run it too. The sync button in an emulator's Settings pane, adding or removing a folder, and an emulator's Restore Default Folders scan only that emulator's folders, and the other emulators' games stay as they are.
+- **Sync Library** scans the folders, adds the games that are not in the library yet, and looks up the details and cover of those games only. It removes the games whose file is gone, deleted, renamed, or moved out of the folders. Every other game is left as it is, edits included. The game is its path, so a renamed file is a new game. The Library menu's Sync Library, ⌘R, runs it too. Adding or removing a folder, and an emulator's Restore Default Folders scan only that emulator's folders, and the other emulators' games stay as they are.
 - **Rebuild Library…** asks first, then scans the folders and looks up every game from the start. The user's edits are lost; that is what Rebuild is for. Covers the user chose are deleted with them. Last Played stays.
+
+A launch that opens a saved library syncs it once, a second after the window appears, so the list is shown with its selection in view first. Only the games not in the library yet are looked up, so with nothing new it matches no source. Sync automatically at launch, in General, turns it off; it is on at first. Unlike a sync the user asks for, this one keeps the games of a folder that can't be read, such as one on a disk that is not connected: nobody asked for it, and dropping them would lose their edits and Last Played.
+
+The date and time of the last sync are kept in the app's defaults, written when a scan of every emulator's folders ends, by a sync or a rebuild. A sync of one emulator's folders leaves them as they are. A game edited or played during a scan keeps the change.
 
 A launch with no library file runs a rebuild; on the first launch that waits for setup to end, see [0013](0013-setup.md). Last Played, which used to live in the app's defaults, is read from there when a game enters the library.
 

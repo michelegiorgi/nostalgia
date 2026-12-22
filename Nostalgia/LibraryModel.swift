@@ -7,6 +7,8 @@ final class LibraryModel {
     private static let defaultsKey = "nostalgia.librarySettings"
     private static let displayKey = "nostalgia.launchDisplay"
     private static let appearanceKey = "nostalgia.appearance"
+    private static let lastSyncKey = "nostalgia.lastSync"
+    private static let syncsAtLaunchKey = "nostalgia.syncsAtLaunch"
     /// Where Last Played was kept before the library had a file of its own. Read only when a game enters the library.
     private static let lastPlayedKey = "nostalgia.lastPlayed"
 
@@ -31,6 +33,11 @@ final class LibraryModel {
     private(set) var viewResets = 0
     /// The fields being looked up again from the inspector, as "path|field".
     private(set) var refreshing: Set<String> = []
+    /// When every emulator's folders were last scanned, by a sync or a rebuild. Nil before the first one.
+    private(set) var lastSync: Date?
+    private(set) var syncsAtLaunch: Bool
+    /// The library was read from its file at this launch, and the sync that follows has not started yet.
+    private var launchSyncIsDue = false
     var launchError: String?
     /// Games dropped on the window that could be more than one system, until the user chooses.
     var pendingDrop: [DropChoice]?
@@ -64,6 +71,8 @@ final class LibraryModel {
 
     init() {
         launchDisplay = LaunchDisplay(stored: UserDefaults.standard.string(forKey: Self.displayKey))
+        lastSync = UserDefaults.standard.object(forKey: Self.lastSyncKey) as? Date
+        syncsAtLaunch = UserDefaults.standard.object(forKey: Self.syncsAtLaunchKey) as? Bool ?? true
         let storedAppearance = Appearance(stored: UserDefaults.standard.string(forKey: Self.appearanceKey))
         appearance = storedAppearance
         storedAppearance.apply()
@@ -96,6 +105,7 @@ final class LibraryModel {
         }
         if let stored = LibraryStore.load() {
             games = stored
+            launchSyncIsDue = !needsSetup
             if let id = UserDefaults.standard.string(forKey: Self.selectedGameKey), stored.contains(where: { $0.id == id }) {
                 selection = [id]
             }
@@ -132,6 +142,9 @@ final class LibraryModel {
         query = ""
         systemFilter = nil
         launchError = nil
+        lastSync = nil
+        syncsAtLaunch = true
+        launchSyncIsDue = false
         try? FileManager.default.removeItem(at: Self.supportFolder)
         clearDefaults()
         launchDisplay = LaunchDisplay(stored: nil)
@@ -217,8 +230,27 @@ final class LibraryModel {
         update(keepingKnown: true, only: emulator)
     }
 
+    /// Syncs once after a launch that opened a saved library, unless that is turned off or an update already runs.
+    func syncAtLaunch() {
+        guard launchSyncIsDue else { return }
+        launchSyncIsDue = false
+        guard syncsAtLaunch, !isUpdating, !isImporting else { return }
+        update(keepingKnown: true, keepingUnreachable: true)
+    }
+
+    func setSyncsAtLaunch(_ syncs: Bool) {
+        syncsAtLaunch = syncs
+        UserDefaults.standard.set(syncs, forKey: Self.syncsAtLaunchKey)
+    }
+
     /// `imported` are the boot files a drop just put in the folders; they are announced once the scan has them.
-    private func update(keepingKnown: Bool, only emulator: Emulator? = nil, imported: [String] = []) {
+    /// `keepingUnreachable` keeps the games of a folder that can't be read, as on a disk that is not connected.
+    private func update(
+        keepingKnown: Bool,
+        only emulator: Emulator? = nil,
+        keepingUnreachable: Bool = false,
+        imported: [String] = []
+    ) {
         let folders = settings.folders.filter { folder in emulator.map { folder.emulator == $0 } ?? true }
         let mameApp = settings.appPath(for: .mame)
         let generation = UUID()
@@ -226,15 +258,25 @@ final class LibraryModel {
         isScanning = true
         isLookingUpDetails = false
         coverProgress = nil
-        let known = Dictionary(games.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         Task {
-            let scanned = await Task.detached(priority: .userInitiated) {
-                Scanner.scan(folders: folders, mameApp: mameApp)
+            let (scanned, unreachable) = await Task.detached(priority: .userInitiated) {
+                let scanned = Scanner.scan(folders: folders, mameApp: mameApp)
+                let unreachable = keepingUnreachable ? folders.filter { folder in
+                    (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) == nil
+                } : []
+                return (scanned, unreachable)
             }.value
             guard scanGeneration == generation else { return }
+            // Read after the scan, so an edit or a game played while it ran is kept.
+            let known = Dictionary(games.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
             let played = Self.loadLastPlayed()
             var pending: [Game] = []
-            let others = emulator.map { emulator in games.filter { $0.emulator != emulator } } ?? []
+            let others = games.filter { game in
+                if let emulator, game.emulator != emulator { return true }
+                return unreachable.contains { folder in
+                    folder.emulator == game.emulator && folder.system == game.system && game.path.hasPrefix(folder.path + "/")
+                }
+            }
             let otherPaths = Set(others.map(\.path))
             games = others + scanned.filter { !otherPaths.contains($0.path) }.map { game in
                 if keepingKnown, let existing = known[game.path] { return existing }
@@ -249,6 +291,11 @@ final class LibraryModel {
             selection = selection.filter { id in games.contains { $0.id == id } }
             isScanning = false
             save()
+            if emulator == nil {
+                let now = Date()
+                lastSync = now
+                UserDefaults.standard.set(now, forKey: Self.lastSyncKey)
+            }
             if !imported.isEmpty {
                 let ids = Set(games.map(\.id))
                 importedGames = imported.filter(ids.contains)

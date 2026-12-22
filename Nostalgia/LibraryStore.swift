@@ -1,7 +1,7 @@
 import Foundation
 
 /// The library as the last rebuild or sync left it, with the user's edits, in Application Support/Nostalgia/Library.json.
-/// Opening Nostalgia reads only this file: no folder is scanned and no database is matched until the user asks.
+/// Opening Nostalgia reads only this file: the folders are scanned after the window shows it.
 enum LibraryStore {
     private struct Contents: Codable {
         var version: Int
