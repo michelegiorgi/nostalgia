@@ -157,8 +157,11 @@ enum GameBox {
             node.position.z = z
             box.addChildNode(node)
         }
-        let core = SCNBox(width: size.width - 0.3, height: size.height - 0.3, length: depth - 0.2, chamferRadius: 0)
-        core.materials = [plastic(packaging.plastic.blended(withFraction: 0.5, of: .black) ?? .black, roughness: 0.8)]
+        // What shows in the seam. Its corners are round too, or they would stick out of the case's.
+        let core = slab(
+            CGSize(width: size.width - 0.3, height: size.height - 0.3), depth: depth - 0.2, corner: max(corner - 0.15, 0.05),
+            squareLeading: true, material: plastic(packaging.plastic.blended(withFraction: 0.5, of: .black) ?? .black, roughness: 0.8)
+        )
         box.addChildNode(SCNNode(geometry: core))
         let hinge = SCNBox(width: 0.3, height: size.height - 0.04, length: depth - 0.12, chamferRadius: 0.05)
         hinge.materials = [shell]
@@ -167,9 +170,11 @@ enum GameBox {
         box.addChildNode(hingeNode)
 
         // The sleeve's paper, under clear plastic. It sits closer to the spine than to the opening.
+        // Its corners on the opening's side follow the case's, an even rim apart; on the back that side is the left one.
         let artX = -size.width / 2 + rim * 0.5 + art.width / 2
-        addSheet(to: box, print.front(art), size: art, position: SCNVector3(artX, 0, depth / 2 + 0.012), yaw: 0)
-        addSheet(to: box, print.back(art), size: art, position: SCNVector3(artX, 0, -depth / 2 - 0.012), yaw: .pi)
+        let round = max(corner - rim, 0)
+        addSheet(to: box, print.front(art), size: art, position: SCNVector3(artX, 0, depth / 2 + 0.012), yaw: 0, right: round)
+        addSheet(to: box, print.back(art), size: art, position: SCNVector3(artX, 0, -depth / 2 - 0.012), yaw: .pi, left: round)
         let spine = CGSize(width: depth - 0.3, height: art.height)
         addSheet(to: box, print.spine(spine), size: spine, position: SCNVector3(-size.width / 2 - 0.022, 0, 0), yaw: -.pi / 2)
     }
@@ -315,13 +320,45 @@ enum GameBox {
 
     // MARK: Parts
 
-    private static func addSheet(to box: SCNNode, _ image: CGImage?, size: CGSize, position: SCNVector3, yaw: CGFloat) {
-        let plane = SCNPlane(width: size.width, height: size.height)
-        plane.materials = [printed(image, gloss: 1)]
-        let node = SCNNode(geometry: plane)
+    /// `left` and `right` round the two corners on that side of the sheet, as it is seen from its front.
+    private static func addSheet(
+        to box: SCNNode, _ image: CGImage?, size: CGSize, position: SCNVector3, yaw: CGFloat,
+        left: CGFloat = 0, right: CGFloat = 0
+    ) {
+        let sheet = left > 0 || right > 0
+            ? roundedSheet(size, left: left, right: right)
+            : SCNPlane(width: size.width, height: size.height)
+        sheet.materials = [printed(image, gloss: 1)]
+        let node = SCNNode(geometry: sheet)
         node.position = position
         node.eulerAngles.y = yaw
         box.addChildNode(node)
+    }
+
+    /// A flat sheet that keeps the image where a plane has it, only without its corners.
+    private static func roundedSheet(_ size: CGSize, left: CGFloat, right: CGFloat) -> SCNGeometry {
+        let w = size.width / 2, h = size.height / 2
+        var outline: [CGPoint] = []
+        // Counterclockwise from the bottom right corner.
+        for (x, y, radius, start) in [(w, -h, right, -90.0), (w, h, right, 0), (-w, h, left, 90), (-w, -h, left, 180)] {
+            let center = CGPoint(x: x - (x < 0 ? -radius : radius), y: y - (y < 0 ? -radius : radius))
+            let steps = radius > 0 ? 12 : 0
+            for step in 0...steps {
+                let angle = (start + 90 * Double(step) / Double(max(steps, 1))) * .pi / 180
+                outline.append(CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle)))
+            }
+        }
+        let points = [CGPoint.zero] + outline
+        let count = Int32(outline.count)
+        let indices: [Int32] = (0..<count).flatMap { index -> [Int32] in [0, index + 1, (index + 1) % count + 1] }
+        return SCNGeometry(
+            sources: [
+                SCNGeometrySource(vertices: points.map { SCNVector3($0.x, $0.y, 0) }),
+                SCNGeometrySource(normals: points.map { _ in SCNVector3(0, 0, 1) }),
+                SCNGeometrySource(textureCoordinates: points.map { CGPoint(x: $0.x / size.width + 0.5, y: 0.5 - $0.y / size.height) }),
+            ],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
     }
 
     /// A flat block with rounded corners and softened edges.
