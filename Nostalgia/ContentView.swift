@@ -244,6 +244,13 @@ struct ContentView: View {
         .disabled(!model.isRunning && model.selection.isEmpty)
         // Without it, the toolbar can squeeze the icon segment to its minimum at launch, and it stays squeezed.
         .fixedSize()
+        .frame(width: playWidth)
+    }
+
+    /// The width Play settles at. The toolbar can measure it before its menu indicator has its place, and keeps that
+    /// narrower measure: Play then runs over the gap, and its glass joins that of Settings. Before macOS 26 there is no glass.
+    private var playWidth: CGFloat? {
+        if #available(macOS 26.0, *) { 79 } else { nil }
     }
 
     private var displaySelection: Binding<LaunchDisplay> {
@@ -524,7 +531,9 @@ private struct SegmentGaps: Shape {
 /// so those frames update the spacer and not the whole window's view.
 @Observable
 final class InsetWidth {
-    var width: CGFloat = 320
+    /// Until it is measured, what it comes to beside an inspector of the usual width. A first width that doesn't fit
+    /// the narrowest window leaves Play and Settings out of the toolbar for good.
+    var width: CGFloat = 189
 }
 
 /// Covers the window while files are dragged over it, with the dashed outline of a place to drop them.
@@ -1070,7 +1079,7 @@ private final class LaunchKeyView: NSView {
             if let extra = searchGapExtra(in: window, play: play) { searchGapExtra = extra }
         }
         guard let trailingRoom else {
-            // The first inset is too wide for the toolbar to place Play. Without it Play is placed, and then measured.
+            // The inset may be too wide for the toolbar to place Play. Without it Play is placed, and then measured.
             DispatchQueue.main.async { [weak self] in
                 self?.onInspectorWidth(0)
             }
