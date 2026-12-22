@@ -262,18 +262,19 @@ struct ContentView: View {
 
     private var layoutPicker: some View {
         Picker("Layout", selection: layoutSelection.animation(.easeInOut(duration: 0.3))) {
-            Image(systemName: "square.grid.2x2")
-                .accessibilityLabel("Grid")
-                .tag(LibraryLayout.grid)
             Image(systemName: "list.bullet")
                 .accessibilityLabel("List")
                 .tag(LibraryLayout.list)
-            Image(systemName: "cube")
+            Image(systemName: "square.grid.2x2")
+                .accessibilityLabel("Grid")
+                .tag(LibraryLayout.grid)
+            Image(systemName: "square.stack.3d.down.right")
                 .accessibilityLabel("Cover Flow")
                 .tag(LibraryLayout.coverFlow)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        .mask { SegmentGaps(count: 3) }
         .help("Layout")
     }
 
@@ -496,6 +497,26 @@ struct ContentView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+}
+
+/// Everything but the thin gaps between equal segments, where macOS draws a separator beside the ones not selected.
+/// The selected segment's highlight never reaches the gaps, so nothing else is cut.
+private struct SegmentGaps: Shape {
+    var count: Int
+
+    func path(in rect: CGRect) -> Path {
+        // Room around the control, so nothing it draws past its edges is cut.
+        let room: CGFloat = 20
+        var path = Path()
+        var start = rect.minX - room
+        for index in 1...count {
+            // The separator is 1 point wide from the boundary on; the gap leaves half a point on each side.
+            let end = index == count ? rect.maxX + room : rect.minX + rect.width * CGFloat(index) / CGFloat(count) - 0.5
+            path.addRect(CGRect(x: start, y: rect.minY - room, width: end - start, height: rect.height + room * 2))
+            start = end + 2
+        }
+        return path
     }
 }
 

@@ -1,6 +1,6 @@
 # Cover Flow
 
-Cover Flow is the third layout: the library as a row of 3D boxes, the selected game facing forward in the middle and the others turned to its sides. It is the last segment of the layout switch, `cube`. As the grid, it hides the inspector and takes the whole window; see [0009](0009-grid.md). Nothing scrolls under the title bar, so the frosted edge never shows. The game's name and, centered below it, its year are under the box in the middle, partway down its reflection and not against the box. The system is left out: the box tells it.
+Cover Flow is the third layout: the library as a row of 3D boxes, the selected game facing forward in the middle and the others turned to its sides. It is the last segment of the layout switch, `square.stack.3d.down.right`. As the grid, it hides the inspector and takes the whole window; see [0009](0009-grid.md). Nothing scrolls under the title bar, so the frosted edge never shows. The game's name and, centered below it, its year are under the box in the middle, partway down its reflection and not against the box. The system is left out: the box tells it.
 
 Each game stands in the packaging its system was sold in, built from simple shapes in code, with no model files:
 
