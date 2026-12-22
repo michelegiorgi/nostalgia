@@ -374,8 +374,8 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
 
         if let box = state.lightBox {
             if aura.node.parent == nil { root.addChildNode(aura.node) }
-            // It grows as its box comes to the middle.
-            let near = max(1 - abs(CGFloat(box.index) - state.position), 0)
+            // It grows as its box comes to the middle, and is full halfway there.
+            let near = min(max(1 - abs(CGFloat(box.index) - state.position), 0) * 2, 1)
             aura.show(around: box.size, at: box.node, level: state.light * near)
         }
 
@@ -408,9 +408,9 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
         if abs(state.target - state.position) > state.reach {
             state.position = state.target - (state.target > state.position ? state.reach : -state.reach)
         }
-        // Lit in a quarter of a second, out in half of that.
+        // Lit in a tenth of a second, out in a little over half of that.
         let brightens = state.lit != nil && state.lightID == state.lit
-        state.light = brightens ? min(state.light + time * 4, 1) : max(state.light - time * 8, 0)
+        state.light = brightens ? min(state.light + time * 10, 1) : max(state.light - time * 18, 0)
         Self.spring(&state.position, &state.velocity, to: state.target, stiffness: state.isHeld ? 30 : 11, time: time)
         if !state.isSpinHeld { Self.spring(&state.spin, &state.spinVelocity, to: 0, stiffness: 8, time: time) }
     }
