@@ -27,7 +27,14 @@ struct CoverFlow: View {
                     onLaunch: { onLaunch([$0]) },
                     onReveal: { onReveal([$0]) }
                 )
-                .overlay(alignment: .bottom) { caption }
+                .overlay {
+                    GeometryReader { area in
+                        caption
+                            .frame(maxWidth: .infinity)
+                            .offset(y: area.size.height * CoverFlowLayout.captionLine)
+                    }
+                    .allowsHitTesting(false)
+                }
                 .frame(width: finalWidth > 0 ? finalWidth : nil)
             }
             .clipped()
@@ -41,17 +48,16 @@ struct CoverFlow: View {
             }
     }
 
+    /// Under the box in the middle, over its reflection.
     private var caption: some View {
         VStack(spacing: 2) {
             Text(selected?.title ?? " ")
                 .font(.title3.weight(.semibold))
                 .lineLimit(1)
-            Text(selected.map { [$0.system.title, $0.yearText].filter { !$0.isEmpty }.joined(separator: " · ") } ?? " ")
+            Text(selected?.yearText ?? "")
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 32)
-        .padding(.bottom, 20)
-        .allowsHitTesting(false)
     }
 }
 
@@ -86,6 +92,19 @@ enum CoverFlowLayout {
     static let usualWidth: CGFloat = 14
     static let sideDepth: CGFloat = -9
 
+    private static let fieldOfView: CGFloat = 26
+    private static let eye = SCNVector3(0, 13, 72)
+    private static let aim = SCNVector3(0, 7.2, 0)
+    /// Where the foot of the box in the middle is in the view, as a share of its height from the top.
+    /// The field of view is vertical, so it is the same at any size.
+    static let floorLine: CGFloat = {
+        let front: CGFloat = 1.2
+        let below = atan(eye.y / (eye.z - front)) - atan((eye.y - aim.y) / eye.z)
+        return 0.5 + tan(below) / tan(fieldOfView / 2 * .pi / 180) / 2
+    }()
+    /// Where the caption starts, partway down the reflection, which grows with the view too.
+    static let captionLine = floorLine + 0.11
+
     static func place(_ node: SCNNode, offset: CGFloat, middleWidth: CGFloat, spin: CGFloat = 0) {
         let distance = abs(offset)
         let side: CGFloat = offset < 0 ? -1 : 1
@@ -105,15 +124,15 @@ enum CoverFlowLayout {
         scene.lightingEnvironment.intensity = 1.2
 
         let camera = SCNCamera()
-        camera.fieldOfView = 26
+        camera.fieldOfView = fieldOfView
         camera.projectionDirection = .vertical
         camera.zNear = 5
         camera.zFar = 200
         let cameraNode = SCNNode()
         cameraNode.name = "camera"
         cameraNode.camera = camera
-        cameraNode.position = SCNVector3(0, 13, 72)
-        cameraNode.look(at: SCNVector3(0, 7.2, 0))
+        cameraNode.position = eye
+        cameraNode.look(at: aim)
         scene.rootNode.addChildNode(cameraNode)
 
         // The studio is dark so its reflection doesn't gray the blacks; most of the light on the covers is this one.

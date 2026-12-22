@@ -31,8 +31,6 @@ private struct Packaging {
         case sleeve(corner: CGFloat)
         /// A disc case with a clear lid and a flat strip of plastic along the hinge.
         case jewel
-        /// A sheet of printed paper.
-        case flyer
     }
 
     var kind: Kind
@@ -70,10 +68,9 @@ private struct Packaging {
             return Packaging(kind: .cardboard, height: 13.4, depth: 3, ratio: 1.4)
         case .snes:
             return Packaging(kind: .cardboard, height: 12.7, depth: 2.8, ratio: 1.42)
-        case .nes:
+        // Arcade games had no box, so they get the one of the NES.
+        case .nes, .arcade:
             return Packaging(kind: .cardboard, height: 17.8, depth: 2.3, ratio: 0.72)
-        case .arcade:
-            return Packaging(kind: .flyer, height: 19, depth: 0.06, ratio: 0.71)
         }
     }
 }
@@ -110,7 +107,6 @@ enum GameBox {
         case .cardboard: addCardboard(to: box, art: art, depth: packaging.depth, print: print)
         case .sleeve(let corner): addSleeve(to: box, art: art, corner: corner, packaging: packaging, print: print)
         case .jewel: addJewel(to: box, art: art, packaging: packaging, print: print)
-        case .flyer: addFlyer(to: box, art: art, depth: packaging.depth, print: print)
         }
         // Built around its center; set on the floor here.
         let bounds = box.boundingBox
@@ -304,13 +300,6 @@ enum GameBox {
         )
         geometry.materials = [clearPlastic()]
         return geometry
-    }
-
-    private static func addFlyer(to box: SCNNode, art: CGSize, depth: CGFloat, print: Printer) {
-        let sheet = SCNBox(width: art.width, height: art.height, length: depth, chamferRadius: 0)
-        let paper = plastic(NSColor(white: 0.9, alpha: 1), roughness: 0.9)
-        sheet.materials = [printed(print.front(art), gloss: 0.5), paper, printed(print.back(art), gloss: 0.5), paper, paper, paper]
-        box.addChildNode(SCNNode(geometry: sheet))
     }
 
     // MARK: Parts
