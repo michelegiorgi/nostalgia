@@ -91,6 +91,14 @@ enum CoverFlowLayout {
     /// The width of a box not built yet.
     static let usualWidth: CGFloat = 14
     static let sideDepth: CGFloat = -9
+    /// How far the box in the middle turns by hand: enough to show its side, never its back.
+    static let mostSpin: CGFloat = .pi / 4
+
+    /// The box follows the hand at first and resists more and more, up to `mostSpin`.
+    static func spin(forPull pull: CGFloat) -> CGFloat { mostSpin * tanh(pull / mostSpin) }
+    static func pull(forSpin spin: CGFloat) -> CGFloat {
+        mostSpin * atanh(min(max(spin / mostSpin, -0.999), 0.999))
+    }
 
     private static let fieldOfView: CGFloat = 26
     private static let eye = SCNVector3(0, 13, 72)
@@ -445,6 +453,8 @@ final class CoverFlowView: SCNView {
     private enum Drag { case spin, row }
     private var drag: Drag?
     private var dragged = false
+    /// The turn asked for by the hand on the box in the middle, before the box resists.
+    private var pull: CGFloat = 0
     private var scrollEnd: DispatchWorkItem?
 
     /// Boxes on each side of the middle that are built ahead: those in view and two more, so a wide window has no
@@ -669,10 +679,12 @@ final class CoverFlowView: SCNView {
         }
         drag = hit != nil && hit == headed ? .spin : .row
         if drag == .spin {
-            stage.update { state in
+            // Taken on its way back to the front, it goes on from there.
+            pull = CoverFlowLayout.pull(forSpin: stage.update { state in
                 state.isSpinHeld = true
                 state.spinVelocity = 0
-            }
+                return state.spin
+            })
         }
     }
 
@@ -682,8 +694,11 @@ final class CoverFlowView: SCNView {
         dragged = true
         switch drag {
         case .spin:
-            let turn = event.deltaX * 0.011
-            stage.update { $0.spin += turn }
+            // Held near the limit, so a hand that went far past it doesn't have to come all the way back.
+            let most = CoverFlowLayout.mostSpin * 2.5
+            pull = min(max(pull + event.deltaX * 0.011, -most), most)
+            let spin = CoverFlowLayout.spin(forPull: pull)
+            stage.update { $0.spin = spin }
             wake()
         case .row:
             scrub(by: -event.deltaX / pointsPerGame)
@@ -703,11 +718,7 @@ final class CoverFlowView: SCNView {
         } else if ended == .row {
             settle()
         } else if ended == .spin {
-            // Back to the front the short way, even after more than half a turn.
-            stage.update { state in
-                state.isSpinHeld = false
-                state.spin = state.spin.remainder(dividingBy: 2 * .pi)
-            }
+            stage.update { $0.isSpinHeld = false }
             if !dragged, games.indices.contains(headed) { light(games[headed].id) }
             wake()
         }

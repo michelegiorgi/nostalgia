@@ -8,17 +8,11 @@ struct GameBoxContent: Hashable, Sendable {
     var system: GameSystem
     var cover: String?
     var title: String
-    var details: [String]
 
     init(game: Game) {
         system = game.system
         cover = game.cover
         title = game.title
-        var names: [String] = []
-        for name in [game.details.developer, game.details.publisher].compactMap({ $0 }) where !names.contains(name) {
-            names.append(name)
-        }
-        details = names + [game.details.genre, game.year.map(String.init)].compactMap { $0 }
     }
 }
 
@@ -140,7 +134,7 @@ enum GameBox {
         let top = CGSize(width: art.width, height: depth)
         let spine = printed(print.spine(side), gloss: 0.35)
         let cap = printed(print.cap(top), gloss: 0.35)
-        shape.materials = [printed(print.front(art), gloss: 0.35), spine, printed(print.back(art), gloss: 0.35), spine, cap, cap]
+        shape.materials = [printed(print.front(art), gloss: 0.35), spine, spine, spine, cap, cap]
         box.addChildNode(SCNNode(geometry: shape))
     }
 
@@ -170,11 +164,10 @@ enum GameBox {
         box.addChildNode(hingeNode)
 
         // The sleeve's paper, under clear plastic. It sits closer to the spine than to the opening.
-        // Its corners on the opening's side follow the case's, an even rim apart; on the back that side is the left one.
+        // Its corners on the opening's side follow the case's, an even rim apart. The back is plain, since it never shows.
         let artX = -size.width / 2 + rim * 0.5 + art.width / 2
         let round = max(corner - rim, 0)
-        addSheet(to: box, print.front(art), size: art, position: SCNVector3(artX, 0, depth / 2 + 0.012), yaw: 0, right: round)
-        addSheet(to: box, print.back(art), size: art, position: SCNVector3(artX, 0, -depth / 2 - 0.012), yaw: .pi, left: round)
+        addSheet(to: box, print.front(art), size: art, position: SCNVector3(artX, 0, depth / 2 + 0.012), yaw: 0, round: round)
         let spine = CGSize(width: depth - 0.3, height: art.height)
         addSheet(to: box, print.spine(spine), size: spine, position: SCNVector3(-size.width / 2 - 0.022, 0, 0), yaw: -.pi / 2)
     }
@@ -220,8 +213,6 @@ enum GameBox {
 
         let artX = size.width / 2 - margin - art.width / 2
         addSheet(to: box, print.booklet(art), size: art, position: SCNVector3(artX, 0, depth / 2 - recess), yaw: 0)
-        let back = CGSize(width: size.width - margin * 2, height: art.height)
-        addSheet(to: box, print.back(back), size: back, position: SCNVector3(0, 0, -depth / 2 + margin - 0.015), yaw: .pi)
         let spine = CGSize(width: depth - margin * 2, height: art.height)
         for side in [CGFloat(-1), 1] {
             addSheet(to: box, print.spine(spine), size: spine,
@@ -320,13 +311,13 @@ enum GameBox {
 
     // MARK: Parts
 
-    /// `left` and `right` round the two corners on that side of the sheet, as it is seen from its front.
+    /// `round` is the radius of the two corners on the right.
     private static func addSheet(
         to box: SCNNode, _ image: CGImage?, size: CGSize, position: SCNVector3, yaw: CGFloat,
-        left: CGFloat = 0, right: CGFloat = 0
+        round: CGFloat = 0
     ) {
-        let sheet = left > 0 || right > 0
-            ? roundedSheet(size, left: left, right: right)
+        let sheet = round > 0
+            ? roundedSheet(size, round: round)
             : SCNPlane(width: size.width, height: size.height)
         sheet.materials = [printed(image, gloss: 1)]
         let node = SCNNode(geometry: sheet)
@@ -336,11 +327,11 @@ enum GameBox {
     }
 
     /// A flat sheet that keeps the image where a plane has it, only without its corners.
-    private static func roundedSheet(_ size: CGSize, left: CGFloat, right: CGFloat) -> SCNGeometry {
+    private static func roundedSheet(_ size: CGSize, round: CGFloat) -> SCNGeometry {
         let w = size.width / 2, h = size.height / 2
         var outline: [CGPoint] = []
         // Counterclockwise from the bottom right corner.
-        for (x, y, radius, start) in [(w, -h, right, -90.0), (w, h, right, 0), (-w, h, left, 90), (-w, -h, left, 180)] {
+        for (x, y, radius, start) in [(w, -h, round, -90.0), (w, h, round, 0), (-w, h, 0, 90), (-w, -h, 0, 180)] {
             let center = CGPoint(x: x - (x < 0 ? -radius : radius), y: y - (y < 0 ? -radius : radius))
             let steps = radius > 0 ? 12 : 0
             for step in 0...steps {
@@ -529,7 +520,7 @@ enum GameBox {
     }
 }
 
-/// Draws what is printed on a box: the cover, the spine, the back, and the top.
+/// Draws what is printed on a box: the cover, the spine, and the top.
 private struct Printer {
     var content: GameBoxContent
     var cover: CGImage?
@@ -611,43 +602,10 @@ private struct Printer {
         }
     }
 
-    /// The covers found are fronts only, so the back is the front, enlarged and dark, under the game's details.
-    func back(_ size: CGSize) -> CGImage? {
-        draw(size, sharpness: 0.7) { context, rect in
-            if let cover {
-                context.draw(softened(cover), in: rect)
-                context.setFillColor(CGColor(gray: 0, alpha: 0.5))
-                context.fill(rect)
-            } else {
-                fillBlank(context, rect)
-            }
-            let margin = rect.width * 0.09
-            let width = rect.width - margin * 2
-            let used = text(content.title, in: context, size: rect.width / 13, bold: true, color: .white, width: width,
-                            top: CGPoint(x: margin, y: rect.height - margin))
-            text(([content.system.title] + content.details).joined(separator: "\n"), in: context, size: rect.width / 24,
-                 bold: false, color: NSColor(white: 1, alpha: 0.8), width: width,
-                 top: CGPoint(x: margin, y: rect.height - margin - used - rect.width / 24))
-        }
-    }
-
     // MARK: Drawing
 
-    /// The image out of focus: shrunk to a few pixels, then enlarged in steps so they don't show as squares.
-    private func softened(_ image: CGImage) -> CGImage {
-        var soft = image
-        for side in [8, 16, 32, 64, 128] {
-            guard let context = GameBox.bitmap(width: side, height: side) else { return soft }
-            context.interpolationQuality = .high
-            context.draw(soft, in: CGRect(x: 0, y: 0, width: side, height: side))
-            soft = context.makeImage() ?? soft
-        }
-        return soft
-    }
-
-    private func draw(_ size: CGSize, sharpness: CGFloat = 1, _ body: (CGContext, CGRect) -> Void) -> CGImage? {
-        let pixels = pixelsPerUnit * sharpness
-        let rect = CGRect(x: 0, y: 0, width: (size.width * pixels).rounded(), height: (size.height * pixels).rounded())
+    private func draw(_ size: CGSize, _ body: (CGContext, CGRect) -> Void) -> CGImage? {
+        let rect = CGRect(x: 0, y: 0, width: (size.width * pixelsPerUnit).rounded(), height: (size.height * pixelsPerUnit).rounded())
         guard let context = GameBox.bitmap(width: max(1, Int(rect.width)), height: max(1, Int(rect.height))) else { return nil }
         context.interpolationQuality = .high
         body(context, rect)
@@ -690,16 +648,14 @@ private struct Printer {
         CTLineCreateWithAttributedString(attributed(string, size: size, bold: bold, color: color))
     }
 
-    /// Draws wrapped text down from `top` and returns the height it took.
-    @discardableResult
+    /// Draws wrapped text down from `top`.
     private func text(
         _ string: String, in context: CGContext, size: CGFloat, bold: Bool, color: NSColor, width: CGFloat, top: CGPoint
-    ) -> CGFloat {
+    ) {
         let setter = CTFramesetterCreateWithAttributedString(attributed(string, size: size, bold: bold, color: color))
         let limit = CGSize(width: width, height: top.y)
         let fit = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(), nil, limit, nil)
         let rect = CGRect(x: top.x, y: top.y - ceil(fit.height), width: width, height: ceil(fit.height))
         CTFrameDraw(CTFramesetterCreateFrame(setter, CFRange(), CGPath(rect: rect, transform: nil), nil), context)
-        return rect.height
     }
 }
