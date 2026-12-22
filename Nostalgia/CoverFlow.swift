@@ -204,12 +204,71 @@ enum CoverFlowLayout {
     }()
 }
 
+/// The light around the box in the middle once it is clicked. It is drawn before the boxes, on a plane through the
+/// middle of the box, so it only shows around it.
+private final class CoverFlowAura {
+    let node: SCNNode
+    private let material = SCNMaterial()
+
+    init() {
+        let side: CGFloat = 60
+        let plane = SCNPlane(width: side, height: side)
+        material.lightingModel = .constant
+        material.diffuse.contents = NSColor.white
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = false
+        // The distance from the box's outline gives the light its strength. It fades below the floor.
+        material.shaderModifiers = [.fragment: """
+        #pragma arguments
+        float halfWidth;
+        float halfHeight;
+        float strength;
+        float3 tint;
+        #pragma transparent
+        #pragma body
+        float2 spot = (scn_node.inverseModelViewTransform * float4(_surface.position, 1.0)).xy;
+        float2 past = max(abs(spot) - float2(halfWidth, halfHeight), float2(0.0));
+        float away = length(past) / 0.65;
+        float light = strength * exp(-away * sqrt(away)) * smoothstep(-halfHeight - 1.0, -halfHeight + 3.0, spot.y);
+        // Linear here and blended by the window once encoded, as the reflection in `GameBox`.
+        _output.color = float4(tint * pow(light, 2.2), light);
+        """]
+        plane.materials = [material]
+        node = SCNNode(geometry: plane)
+        node.renderingOrder = -10
+        node.isHidden = true
+        node.castsShadow = false
+        setTint(.controlAccentColor)
+    }
+
+    func setTint(_ color: NSColor) {
+        guard let space = CGColorSpace(name: CGColorSpace.linearSRGB),
+              let parts = color.cgColor.converted(to: space, intent: .defaultIntent, options: nil)?.components,
+              parts.count >= 3
+        else { return }
+        material.setValue(NSValue(scnVector3: SCNVector3(parts[0], parts[1], parts[2])), forKey: "tint")
+    }
+
+    func show(around size: BoxSize, at box: SCNNode, level: CGFloat) {
+        node.isHidden = level <= 0
+        guard level > 0 else { return }
+        let yaw = box.eulerAngles.y
+        node.position = SCNVector3(box.position.x, size.height / 2, box.position.z)
+        // As wide as the box looks from the front while it is turned by hand.
+        let width = abs(cos(yaw)) * size.width + abs(sin(yaw)) * size.depth
+        material.setValue(Float(width / 2), forKey: "halfWidth")
+        material.setValue(Float(size.height / 2), forKey: "halfHeight")
+        material.setValue(Float(level * 0.45), forKey: "strength")
+    }
+}
+
 /// Moves the row. It runs on SceneKit's rendering thread, which holds the scene while it waits for the display:
 /// moving the boxes from the main thread made that thread wait too, a whole frame each time.
 private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
     struct Box {
         var node: SCNNode
-        var width: CGFloat
+        var size: BoxSize
         var index: Int
     }
 
@@ -227,9 +286,16 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
         /// How far a jump runs: the boxes built on each side.
         var reach: CGFloat
         var boxes: [Game.ID: Box] = [:]
+        /// The game clicked, and how much of its light shows. It goes out as the row moves on.
+        var lit: Game.ID?
+        var light: CGFloat = 0
+        /// The game the light is around, the last one while it goes out, and its box.
+        var lightID: Game.ID?
+        var lightBox: Box?
 
         var isSettled: Bool {
             position == target && velocity == 0 && !isSpinHeld && spin == 0 && spinVelocity == 0
+                && (lit == nil ? light == 0 : light == 1 && lightID == lit)
         }
 
         mutating func jump(to index: CGFloat) {
@@ -246,6 +312,7 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
     private let lock = NSLock()
     private var state: State
     private var shown: [Game.ID: SCNNode] = [:]
+    let aura = CoverFlowAura()
     private var lastTime: TimeInterval = 0
     private var lastMiddle: Int?
     /// Frames drawn since the row came to rest. A few follow the last move, so it is on screen before drawing stops.
@@ -285,8 +352,8 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
         let share = state.position - lower
         var middleWidth: CGFloat = CoverFlowLayout.usualWidth
         for box in state.boxes.values {
-            if box.index == Int(lower) { middleWidth += (box.width - CoverFlowLayout.usualWidth) * (1 - share) }
-            if box.index == Int(lower) + 1 { middleWidth += (box.width - CoverFlowLayout.usualWidth) * share }
+            if box.index == Int(lower) { middleWidth += (box.size.width - CoverFlowLayout.usualWidth) * (1 - share) }
+            if box.index == Int(lower) + 1 { middleWidth += (box.size.width - CoverFlowLayout.usualWidth) * share }
         }
         for (id, box) in state.boxes {
             let offset = CGFloat(box.index) - state.position
@@ -295,6 +362,13 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
                 shown[id] = box.node
                 root.addChildNode(box.node)
             }
+        }
+
+        if let box = state.lightBox {
+            if aura.node.parent == nil { root.addChildNode(aura.node) }
+            // It grows as its box comes to the middle.
+            let near = max(1 - abs(CGFloat(box.index) - state.position), 0)
+            aura.show(around: box.size, at: box.node, level: state.light * near)
         }
 
         let middle = Int(state.position.rounded())
@@ -314,6 +388,10 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
     }
 
     private func advance(by elapsed: TimeInterval) {
+        if let lit = self.state.lit, self.state.boxes[lit]?.index != Int(self.state.target.rounded()) { self.state.lit = nil }
+        // The light of the last game goes out before the next one's comes on.
+        if let lit = self.state.lit, self.state.light == 0 { self.state.lightID = lit }
+        if let id = self.state.lightID, let box = self.state.boxes[id] { self.state.lightBox = box }
         guard !self.state.isSettled else { return }
         var state = self.state
         defer { self.state = state }
@@ -322,6 +400,9 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
         if abs(state.target - state.position) > state.reach {
             state.position = state.target - (state.target > state.position ? state.reach : -state.reach)
         }
+        // Lit in a quarter of a second, out in half of that.
+        let brightens = state.lit != nil && state.lightID == state.lit
+        state.light = brightens ? min(state.light + time * 4, 1) : max(state.light - time * 8, 0)
         Self.spring(&state.position, &state.velocity, to: state.target, stiffness: state.isHeld ? 30 : 11, time: time)
         if !state.isSpinHeld { Self.spring(&state.spin, &state.spinVelocity, to: 0, stiffness: 8, time: time) }
     }
@@ -350,7 +431,7 @@ final class CoverFlowView: SCNView {
     private struct Slot {
         var content: GameBoxContent
         var node: SCNNode?
-        var width = CoverFlowLayout.usualWidth
+        var size = BoxSize(width: CoverFlowLayout.usualWidth, height: 0, depth: 0)
         var task: Task<Void, Never>?
     }
 
@@ -471,7 +552,7 @@ final class CoverFlowView: SCNView {
         var boxes: [Game.ID: CoverFlowStage.Box] = [:]
         for (id, slot) in slots {
             guard let node = slot.node, let index = indexes[id] else { continue }
-            boxes[id] = CoverFlowStage.Box(node: node, width: slot.width, index: index)
+            boxes[id] = CoverFlowStage.Box(node: node, size: slot.size, index: index)
         }
         stage.update { $0.boxes = boxes }
     }
@@ -488,7 +569,7 @@ final class CoverFlowView: SCNView {
         slots[game.id]?.task?.cancel()
         // An edited game keeps its old box until the new one is ready.
         let old = slots[game.id]?.node
-        let width = slots[game.id]?.width ?? CoverFlowLayout.usualWidth
+        let size = slots[game.id]?.size ?? BoxSize(width: CoverFlowLayout.usualWidth, height: 0, depth: 0)
         let task = Task { [weak self] in
             let built = await Task.detached(priority: .userInitiated) { GameBox.build(content) }.value
             // Its textures go to the graphics card before it joins the scene, so the row doesn't stutter as it appears.
@@ -496,12 +577,12 @@ final class CoverFlowView: SCNView {
             guard !Task.isCancelled, let self, self.slots[game.id]?.content == content else { return }
             built.node.name = game.id
             self.slots[game.id]?.node = built.node
-            self.slots[game.id]?.width = built.width
+            self.slots[game.id]?.size = built.size
             self.slots[game.id]?.task = nil
             self.arrange()
             self.wake()
         }
-        slots[game.id] = Slot(content: content, node: old, width: width, task: task)
+        slots[game.id] = Slot(content: content, node: old, size: size, task: task)
     }
 
     // MARK: Motion
@@ -517,6 +598,7 @@ final class CoverFlowView: SCNView {
         let end = CGFloat(games.count) - 0.6
         let target = stage.update { state in
             state.isHeld = true
+            state.lit = nil
             state.target = min(max(state.target + amount, -0.4), end)
             return state.target
         }
@@ -548,6 +630,15 @@ final class CoverFlowView: SCNView {
             if jumps { state.jump(to: CGFloat(index)) }
         }
         select(index)
+        wake()
+    }
+
+    /// Lights the box in the middle or on its way there, as selected, or puts the light out.
+    private func light(_ id: Game.ID?) {
+        if id != nil {
+            effectiveAppearance.performAsCurrentDrawingAppearance { stage.aura.setTint(.controlAccentColor) }
+        }
+        stage.update { $0.lit = id }
         wake()
     }
 
@@ -603,7 +694,12 @@ final class CoverFlowView: SCNView {
         let ended = drag
         drag = nil
         if ended == .row, !dragged {
-            if let hit = index(at: event) { go(to: hit) }
+            if let hit = index(at: event) {
+                go(to: hit)
+                light(games[hit].id)
+            } else {
+                light(nil)
+            }
         } else if ended == .row {
             settle()
         } else if ended == .spin {
@@ -612,6 +708,7 @@ final class CoverFlowView: SCNView {
                 state.isSpinHeld = false
                 state.spin = state.spin.remainder(dividingBy: 2 * .pi)
             }
+            if !dragged, games.indices.contains(headed) { light(games[headed].id) }
             wake()
         }
     }

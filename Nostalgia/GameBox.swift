@@ -75,12 +75,19 @@ private struct Packaging {
     }
 }
 
+/// How much room a finished box takes.
+struct BoxSize: Sendable {
+    var width: CGFloat
+    var height: CGFloat
+    var depth: CGFloat
+}
+
 /// Builds the 3D box of a game: its node stands on the origin, facing forward.
 enum GameBox {
     /// A finished box, handed from the task that built it to the view.
     struct Built: @unchecked Sendable {
         let node: SCNNode
-        let width: CGFloat
+        let size: BoxSize
     }
 
     static let reflectionName = "reflection"
@@ -117,7 +124,11 @@ enum GameBox {
         standing.addChildNode(box)
         standing.addChildNode(reflection(of: box))
         standing.addChildNode(shadow(width: (bounds.max.x - bounds.min.x) * scale, depth: (bounds.max.z - bounds.min.z) * scale))
-        return Built(node: standing, width: (bounds.max.x - bounds.min.x) * scale)
+        return Built(node: standing, size: BoxSize(
+            width: (bounds.max.x - bounds.min.x) * scale,
+            height: (bounds.max.y - bounds.min.y) * scale,
+            depth: (bounds.max.z - bounds.min.z) * scale
+        ))
     }
 
     // MARK: Boxes
