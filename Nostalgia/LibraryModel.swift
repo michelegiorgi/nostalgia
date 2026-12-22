@@ -44,7 +44,9 @@ final class LibraryModel {
     var launchDisplay: LaunchDisplay
     private(set) var appearance: Appearance
     var focusSearch: () -> Void = {}
-    private(set) var isRunning = false
+    /// The game started from here, until its emulator quits.
+    private(set) var runningGame: Game?
+    var isRunning: Bool { runningGame != nil }
     /// True on a first launch, until the setup window is finished or skipped. The settings are then what was found
     /// on this Mac, and nothing is saved or scanned yet.
     private(set) var needsSetup = false
@@ -180,7 +182,8 @@ final class LibraryModel {
     /// Any work running in the background: an update of the library, or a field of one game looked up again.
     var isBusy: Bool { isUpdating || isImporting || !refreshing.isEmpty }
 
-    /// The library's update in the background, on the trailing side of the status bar. Empty when there is none.
+    /// The library's update in the background, on the trailing side of the status bar, or the game being played
+    /// when there is none. Empty with neither.
     var statusText: String {
         if isImporting { return "Adding games…" }
         if isScanning { return "Scanning folders…" }
@@ -188,7 +191,7 @@ final class LibraryModel {
         case (true, let covers?): return "Updating details and covers… \(covers.done) of \(covers.total)"
         case (true, nil): return "Updating game details…"
         case (false, let covers?): return "Finding covers… \(covers.done) of \(covers.total)"
-        case (false, nil): return ""
+        case (false, nil): return runningGame.map { "Playing \($0.title)" } ?? ""
         }
     }
 
@@ -694,7 +697,7 @@ final class LibraryModel {
         let screens = MonitorFrame.connected()
         let display = launchDisplay.resolved(screenCount: screens.count)
         let monitor = screens.first { $0.number == display.monitorNumber }
-        isRunning = true
+        runningGame = game
         stopAttempt += 1
         let attempt = stopAttempt
         launchAttempt = attempt
@@ -805,7 +808,7 @@ final class LibraryModel {
     private func clearRunning() {
         running = nil
         runningProcess = nil
-        isRunning = false
+        runningGame = nil
     }
 
     private func persist() {
