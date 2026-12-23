@@ -5,6 +5,7 @@
 set -euo pipefail
 
 version=${1:?usage: Scripts/release.sh <version>}
+[[ $version =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || { echo "The version needs three numbers, as in 1.0.0." >&2; exit 1; }
 tag="v$version"
 repo=michelegiorgi/nostalgia
 root=${0:A:h:h}
@@ -68,3 +69,4 @@ EOF
 git tag "$tag"
 git push origin "$tag"
 gh release create "$tag" "$out/$zip" "$out/appcast.xml" --repo "$repo" --title "Nostalgia $version" --generate-notes
+echo "Published $tag. Now write its version and date in index.html on the website, and deploy it."
