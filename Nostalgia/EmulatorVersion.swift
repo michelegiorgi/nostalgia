@@ -3,9 +3,10 @@ import Foundation
 extension Emulator {
     /// The version Nostalgia was set up with: its arguments, its config, and the pads were checked against it.
     /// An installed version matches when it starts with these components, so 2.1 matches 2.1 and 2.1.4.
+    /// DuckStation has stayed at 0.1, so its build number is part of the tested version.
     var testedVersion: String {
         switch self {
-        case .duckstation: "0.1"
+        case .duckstation: "0.1-13282"
         case .pcsx2: "2.8"
         case .flycast: "2.7"
         case .dolphin: "2609"

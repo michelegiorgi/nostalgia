@@ -25,7 +25,7 @@ Nostalgia is checked on macOS 27.2.1, against these versions:
 
 | Emulator | Systems | Version |
 |---|---|---|
-| DuckStation | PlayStation | 0.1-12640 |
+| DuckStation | PlayStation | 0.1-13282 |
 | PCSX2 | PlayStation 2 | 2.8.2 |
 | Flycast | Dreamcast | 2.7 |
 | Dolphin | GameCube, Wii | 2609b |
