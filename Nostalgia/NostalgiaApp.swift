@@ -23,6 +23,8 @@ struct NostalgiaApp: App {
                     .disabled(!updater.canCheckForUpdates)
             }
             CommandGroup(before: .toolbar) {
+                LayoutCommands(library: library)
+                Divider()
                 Button("Switch Between Light and Dark") { library.switchAppearance() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
                     .disabled(library.needsSetup)
@@ -60,6 +62,24 @@ struct NostalgiaApp: App {
         Settings {
             SettingsView(model: library, updater: updater)
         }
+    }
+}
+
+/// The layouts in the View menu, in the order of the layout switch, with a check on the one shown.
+private struct LayoutCommands: View {
+    var library: LibraryModel
+    @AppStorage("nostalgia.layout") private var layout = LibraryLayout.list
+
+    var body: some View {
+        item("List", .list, "1")
+        item("Grid", .grid, "2")
+        item("Box Flow", .boxFlow, "3")
+    }
+
+    private func item(_ title: String, _ value: LibraryLayout, _ key: KeyEquivalent) -> some View {
+        Toggle(title, isOn: Binding(get: { layout == value }, set: { _ in library.showLayout(value) }))
+            .keyboardShortcut(key, modifiers: .command)
+            .disabled(library.needsSetup)
     }
 }
 

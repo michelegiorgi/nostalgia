@@ -51,6 +51,8 @@ final class LibraryModel {
     var launchDisplay: LaunchDisplay
     private(set) var appearance: Appearance
     var focusSearch: () -> Void = {}
+    /// Switches the window to a layout, as its layout switch does. The window sets it.
+    var showLayout: (LibraryLayout) -> Void = { _ in }
     /// The game started from here, until its emulator quits.
     private(set) var runningGame: Game?
     var isRunning: Bool { runningGame != nil }

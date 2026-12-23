@@ -165,6 +165,9 @@ struct ContentView: View {
                 searchOwnsFocus = true
                 searchFocused = true
             }
+            model.showLayout = { newLayout in
+                withAnimation(.easeInOut(duration: 0.3)) { layoutSelection.wrappedValue = newLayout }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             monitors = MonitorFrame.connected()
