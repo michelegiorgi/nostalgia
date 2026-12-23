@@ -32,7 +32,7 @@ Nostalgia is checked on macOS 27.2.1, against these versions:
 | Mupen64Plus | Nintendo 64 | 2.6.0 |
 | FinalBurn Neo (SDL2 port) | Arcade | 1.0.0.03 |
 | MAME | Arcade | 0.289 |
-| Mesen 2 | NES, SNES, Master System | 2.1.1 |
+| Mesen | NES, SNES, Master System | 2.1.1 |
 | BlastEm | Mega Drive | 1.0.0 |
 | Ymir | Saturn | 0.4.1 |
 
