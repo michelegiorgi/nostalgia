@@ -22,6 +22,8 @@ struct ContentView: View {
     @State private var layoutSwitches = 0
     /// The layout being switched away from. It stays mounted while it fades, so it follows the column's width like the new one.
     @State private var fadingLayout: LibraryLayout?
+    /// The grid is mounted, transparent, for the switch about to start; see `prepareGrid(_:)`.
+    @State private var isPreparingGrid = false
     @State private var searchFocused = false
     @State private var systemPickerWidth: CGFloat = 88
     @State private var sortOrder = [KeyPathComparator(\Game.title)]
@@ -228,6 +230,19 @@ struct ContentView: View {
         layout != .list && fadingLayout == nil && !isReturningToList ? 860 : 680
     }
 
+    /// Mounts the grid without animation, so it scrolls to the selected game before the switch starts. A lazy grid first
+    /// makes the cells at its top, and those it drops during an animation stay on screen until the animation ends.
+    private func prepareGrid(_ change: @escaping () -> Void) {
+        guard !isPreparingGrid else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { isPreparingGrid = true }
+        DispatchQueue.main.async {
+            change()
+            isPreparingGrid = false
+        }
+    }
+
     /// The wider minimum goes first and the inspector comes in on the next pass. In one pass they add up,
     /// and the window grows to hold both.
     private func returnToList(_ change: @escaping () -> Void) {
@@ -314,6 +329,15 @@ struct ContentView: View {
             get: { layout },
             set: { newLayout in
                 guard newLayout != layout else { return }
+                if newLayout == .grid, fadingLayout != .grid {
+                    prepareGrid {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            fadingLayout = layout
+                            layout = .grid
+                        }
+                    }
+                    return
+                }
                 guard newLayout == .list else {
                     fadingLayout = layout
                     layout = newLayout
@@ -384,13 +408,13 @@ struct ContentView: View {
                     .opacity(layout == .list ? 1 : 0)
                     .allowsHitTesting(layout == .list)
             }
-            if layout == .grid || fadingLayout == .grid {
+            if layout == .grid || fadingLayout == .grid || isPreparingGrid {
                 GameGrid(
                     games: displayed,
                     selection: $model.selection,
                     columnCount: $gridColumns,
                     finalWidth: windowWidth,
-                    isShown: layout == .grid,
+                    isShown: layout == .grid || isPreparingGrid,
                     canLaunch: !model.isRunning,
                     onLaunch: { model.launch(ids: $0) },
                     onReveal: { model.reveal(ids: $0) }
@@ -724,7 +748,9 @@ private final class LaunchKeyView: NSView {
     /// The grid scrolls under the title bar; Box Flow doesn't, so it never shows the frosted edge.
     var isGrid = false {
         didSet {
-            if isGrid != oldValue, isWide { fitTitlebarBackground() }
+            guard isGrid != oldValue else { return }
+            clipGridUnderToolbar()
+            if isWide { fitTitlebarBackground() }
         }
     }
     /// The inspector is hidden, for the grid or Box Flow.
@@ -894,8 +920,11 @@ private final class LaunchKeyView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             self?.hideMainTitlebarBackground()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
-            self?.hideMainTitlebarBackground()
+        // The last one comes once the switch is over.
+        for delay in [0.65, 0.85] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.hideMainTitlebarBackground()
+            }
         }
     }
 
@@ -987,6 +1016,38 @@ private final class LaunchKeyView: NSView {
             guard view is NSVisualEffectView || name.contains("NSScrollPocket") else { continue }
             view.isHidden = isWide
         }
+        clipRowsUnderHeader(of: scroll)
+    }
+
+    /// Without its pocket, the list fading out would show the rows scrolled under the toolbar and the column header,
+    /// sharp and over the header's titles, so they are not drawn.
+    private func clipRowsUnderHeader(of scroll: NSScrollView) {
+        let clip = scroll.contentView
+        guard isWide, let header = (scroll.documentView as? NSTableView)?.headerView else {
+            clip.layer?.mask = nil
+            return
+        }
+        let top = clip.convert(header.bounds, from: header).maxY
+        let mask = CALayer()
+        mask.backgroundColor = .black
+        // Wider and taller than the list, which widens as the inspector slides out.
+        mask.frame = CGRect(x: clip.bounds.minX - 5000, y: top, width: 20000, height: 10000)
+        clip.layer?.mask = mask
+    }
+
+    /// macOS takes the frosted edge apart while the inspector slides back in, and the covers under the toolbar would
+    /// show sharp until the grid has faded out, so a grid being left is not drawn there.
+    private func clipGridUnderToolbar() {
+        guard let scroll = observedGridClip?.superview as? NSScrollView else { return }
+        guard !isGrid else {
+            scroll.layer?.mask = nil
+            return
+        }
+        let top = scroll.contentInsets.top
+        let mask = CALayer()
+        mask.backgroundColor = .black
+        mask.frame = CGRect(x: 0, y: scroll.isFlipped ? top : 0, width: 10000, height: scroll.bounds.height - top)
+        scroll.layer?.mask = mask
     }
 
     /// The grid fades in inside the same kind of translucent group, where its scroll pocket under the toolbar renders
@@ -1004,9 +1065,21 @@ private final class LaunchKeyView: NSView {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
-            guard let self, self.pocketHoldGeneration == generation else { return }
-            self.setGridPocketHidden(false)
+            self?.releaseGridPocket(generation: generation)
         }
+    }
+
+    /// Shows the grid's scroll pocket again. While the list is still in the window, even faded out, the pocket renders
+    /// lighter and the covers under the toolbar pale for a few frames, so it waits for the list to go.
+    private func releaseGridPocket(generation: Int, attempt: Int = 0) {
+        guard pocketHoldGeneration == generation else { return }
+        guard attempt >= 50 || findTable(in: window?.contentView) == nil else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+                self?.releaseGridPocket(generation: generation, attempt: attempt + 1)
+            }
+            return
+        }
+        setGridPocketHidden(false)
     }
 
     private func setGridPocketHidden(_ hidden: Bool) {
@@ -1044,8 +1117,14 @@ private final class LaunchKeyView: NSView {
         }
         if isGrid { observeGridScroll() }
         let shown = isGrid && gridScrolled
+        let isSwitching = CACurrentMediaTime() < layoutSwitchEnd
+        backgrounds.forEach { clipToMainColumn($0, whileSwitching: isSwitching) }
         for view in backgrounds where view.isHidden == shown || view.alphaValue != (shown ? 1 : 0) {
-            if shown {
+            if shown, isSwitching {
+                // At once: the grid fading in is never sharp under the toolbar.
+                view.isHidden = false
+                view.alphaValue = 1
+            } else if shown {
                 view.alphaValue = 0
                 view.isHidden = false
                 NSAnimationContext.runAnimationGroup { context in
@@ -1057,6 +1136,24 @@ private final class LaunchKeyView: NSView {
                 view.alphaValue = 0
             }
         }
+    }
+
+    /// The title bar background is as wide as the window. While the inspector slides, it stops at the inspector's edge.
+    private func clipToMainColumn(_ background: NSView, whileSwitching: Bool) {
+        guard whileSwitching, let inspector = widestVerticalSplit(in: window?.contentView)?.arrangedSubviews.last,
+              !inspector.isHidden
+        else {
+            background.layer?.mask = nil
+            return
+        }
+        let edge = inspector.convert(inspector.bounds, to: background).minX
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let mask = background.layer?.mask ?? CALayer()
+        mask.backgroundColor = .black
+        mask.frame = CGRect(x: 0, y: -100, width: max(0, edge), height: background.bounds.height + 200)
+        background.layer?.mask = mask
+        CATransaction.commit()
     }
 
     /// The grid's scroll view, watched so the title bar background shows only once the grid has scrolled.
