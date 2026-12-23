@@ -405,7 +405,7 @@ enum GameBox {
         return material
     }
 
-    /// Takes back what the studio in `CoverFlowLayout` adds to a print facing forward, 1.24 times its light and a haze of
+    /// Takes back what the studio in `BoxFlowLayout` adds to a print facing forward, 1.24 times its light and a haze of
     /// 0.0135, so a cover has its image's own colors there. Measured with gray covers; to be measured again if the lights change.
     private static let trueColors = "_output.color.rgb = max(_output.color.rgb - 0.0135, 0.0) / 1.24;"
 

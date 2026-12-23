@@ -5,7 +5,8 @@ import SwiftUI
 enum LibraryLayout: String, Hashable {
     case grid
     case list
-    case coverFlow
+    /// Saved under the layout's first name, so a choice made before the rename is kept.
+    case boxFlow = "coverFlow"
 }
 
 struct ContentView: View {
@@ -295,8 +296,8 @@ struct ContentView: View {
                 .accessibilityLabel("Grid")
                 .tag(LibraryLayout.grid)
             Image(systemName: "square.stack.3d.down.right")
-                .accessibilityLabel("Cover Flow")
-                .tag(LibraryLayout.coverFlow)
+                .accessibilityLabel("Box Flow")
+                .tag(LibraryLayout.boxFlow)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -394,8 +395,8 @@ struct ContentView: View {
                 .opacity(layout == .grid ? 1 : 0)
                 .allowsHitTesting(layout == .grid)
             }
-            if layout == .coverFlow || fadingLayout == .coverFlow {
-                CoverFlow(
+            if layout == .boxFlow || fadingLayout == .boxFlow {
+                BoxFlow(
                     games: displayed,
                     selection: $model.selection,
                     finalWidth: windowWidth,
@@ -403,8 +404,8 @@ struct ContentView: View {
                     onLaunch: { model.launch(ids: $0) },
                     onReveal: { model.reveal(ids: $0) }
                 )
-                .opacity(layout == .coverFlow ? 1 : 0)
-                .allowsHitTesting(layout == .coverFlow)
+                .opacity(layout == .boxFlow ? 1 : 0)
+                .allowsHitTesting(layout == .boxFlow)
             }
 
             if displayed.isEmpty && !model.isScanning {
@@ -482,11 +483,11 @@ struct ContentView: View {
     private func moveSelection(_ arrow: ArrowKey) -> Int? {
         let delta: Int
         switch (layout, arrow) {
-        case (.coverFlow, .up), (.coverFlow, .down): return nil
+        case (.boxFlow, .up), (.boxFlow, .down): return nil
         case (_, .up): delta = layout == .grid ? -gridColumns : -1
         case (_, .down): delta = layout == .grid ? gridColumns : 1
-        case (.grid, .left), (.coverFlow, .left): delta = -1
-        case (.grid, .right), (.coverFlow, .right): delta = 1
+        case (.grid, .left), (.boxFlow, .left): delta = -1
+        case (.grid, .right), (.boxFlow, .right): delta = 1
         case (.list, .left), (.list, .right): return nil
         }
         let rows = displayed
@@ -653,7 +654,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
     var columnChanges: Int
     var isRunning: Bool
     var searchOwnsFocus: Bool
-    /// The grid or Cover Flow, which take the whole window without the inspector.
+    /// The grid or Box Flow, which take the whole window without the inspector.
     var isWide: Bool
     var isGrid: Bool
     var selectedRow: Int?
@@ -717,13 +718,13 @@ private final class LaunchKeyView: NSView {
     var searchOwnsFocus = false
     /// The selected game's row in the list, taken from the library: a table just put back in the window takes its selection later.
     var selectedRow: Int?
-    /// The grid scrolls under the title bar; Cover Flow doesn't, so it never shows the frosted edge.
+    /// The grid scrolls under the title bar; Box Flow doesn't, so it never shows the frosted edge.
     var isGrid = false {
         didSet {
             if isGrid != oldValue, isWide { fitTitlebarBackground() }
         }
     }
-    /// The inspector is hidden, for the grid or Cover Flow.
+    /// The inspector is hidden, for the grid or Box Flow.
     var isWide = false {
         didSet {
             if isWide != oldValue {

@@ -12,7 +12,7 @@ final class ColumnFitter {
     private var isFitting = false
     private var isDragging = false
     private var fitPending = false
-    /// The grid and Cover Flow take the whole window while the list fades, and its columns stay as they are.
+    /// The grid and Box Flow take the whole window while the list fades, and its columns stay as they are.
     var isPaused = false
 
     /// Takes over the table's columns, since every new table comes with AppKit's own resizing.

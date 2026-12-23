@@ -3,7 +3,7 @@ import SceneKit
 import SwiftUI
 
 /// The library as a row of 3D boxes, the selected game facing forward in the middle.
-struct CoverFlow: View {
+struct BoxFlow: View {
     var games: [Game]
     @Binding var selection: Set<Game.ID>
     /// The width the row has with the inspector hidden. The scene keeps it while the inspector slides, so it never resizes then.
@@ -19,7 +19,7 @@ struct CoverFlow: View {
     var body: some View {
         Color.clear
             .overlay(alignment: .leading) {
-                CoverFlowScene(
+                BoxFlowScene(
                     games: games,
                     selectedID: selected?.id,
                     canLaunch: canLaunch,
@@ -31,7 +31,7 @@ struct CoverFlow: View {
                     GeometryReader { area in
                         caption
                             .frame(maxWidth: .infinity)
-                            .offset(y: CoverFlowLayout.captionTop(in: area.size.height))
+                            .offset(y: BoxFlowLayout.captionTop(in: area.size.height))
                     }
                     .allowsHitTesting(false)
                 }
@@ -39,7 +39,7 @@ struct CoverFlow: View {
             }
             .clipped()
             .accessibilityElement()
-            .accessibilityLabel("Cover Flow")
+            .accessibilityLabel("Box Flow")
             .accessibilityValue(selected?.title ?? "")
             .accessibilityAdjustableAction { direction in
                 guard let index = games.firstIndex(where: { selection.contains($0.id) }) else { return }
@@ -61,7 +61,7 @@ struct CoverFlow: View {
     }
 }
 
-private struct CoverFlowScene: NSViewRepresentable {
+private struct BoxFlowScene: NSViewRepresentable {
     var games: [Game]
     var selectedID: Game.ID?
     var canLaunch: Bool
@@ -69,9 +69,9 @@ private struct CoverFlowScene: NSViewRepresentable {
     var onLaunch: (Game.ID) -> Void
     var onReveal: (Game.ID) -> Void
 
-    func makeNSView(context: Context) -> CoverFlowView { CoverFlowView() }
+    func makeNSView(context: Context) -> BoxFlowView { BoxFlowView() }
 
-    func updateNSView(_ view: CoverFlowView, context: Context) {
+    func updateNSView(_ view: BoxFlowView, context: Context) {
         view.canLaunch = canLaunch
         view.onSelect = onSelect
         view.onLaunch = onLaunch
@@ -79,11 +79,11 @@ private struct CoverFlowScene: NSViewRepresentable {
         view.show(games, selectedID: selectedID)
     }
 
-    static func dismantleNSView(_ view: CoverFlowView, coordinator: ()) { view.stop() }
+    static func dismantleNSView(_ view: BoxFlowView, coordinator: ()) { view.stop() }
 }
 
 /// Where a box stands for its distance from the middle, counted in games.
-enum CoverFlowLayout {
+enum BoxFlowLayout {
     static let sideYaw: CGFloat = 1.08
     /// From the side of the box in the middle to the first box beside it, and from there to each next one.
     static let firstGap: CGFloat = 9.5
@@ -214,7 +214,7 @@ enum CoverFlowLayout {
 
 /// The light around the box in the middle once it is clicked. It is drawn before the boxes, on a plane through the
 /// middle of the box, so it only shows around it.
-private final class CoverFlowAura {
+private final class BoxFlowAura {
     let node: SCNNode
     private let material = SCNMaterial()
 
@@ -273,7 +273,7 @@ private final class CoverFlowAura {
 
 /// Moves the row. It runs on SceneKit's rendering thread, which holds the scene while it waits for the display:
 /// moving the boxes from the main thread made that thread wait too, a whole frame each time.
-private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
+private final class BoxFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
     struct Box {
         var node: SCNNode
         var size: BoxSize
@@ -320,7 +320,7 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
     private let lock = NSLock()
     private var state: State
     private var shown: [Game.ID: SCNNode] = [:]
-    let aura = CoverFlowAura()
+    let aura = BoxFlowAura()
     private var lastTime: TimeInterval = 0
     private var lastMiddle: Int?
     /// Frames drawn since the row came to rest. A few follow the last move, so it is on screen before drawing stops.
@@ -358,14 +358,14 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
         // While the row moves, the room in the middle goes from one box's width to the next one's.
         let lower = state.position.rounded(.down)
         let share = state.position - lower
-        var middleWidth: CGFloat = CoverFlowLayout.usualWidth
+        var middleWidth: CGFloat = BoxFlowLayout.usualWidth
         for box in state.boxes.values {
-            if box.index == Int(lower) { middleWidth += (box.size.width - CoverFlowLayout.usualWidth) * (1 - share) }
-            if box.index == Int(lower) + 1 { middleWidth += (box.size.width - CoverFlowLayout.usualWidth) * share }
+            if box.index == Int(lower) { middleWidth += (box.size.width - BoxFlowLayout.usualWidth) * (1 - share) }
+            if box.index == Int(lower) + 1 { middleWidth += (box.size.width - BoxFlowLayout.usualWidth) * share }
         }
         for (id, box) in state.boxes {
             let offset = CGFloat(box.index) - state.position
-            CoverFlowLayout.place(box.node, offset: offset, middleWidth: middleWidth, spin: state.spin)
+            BoxFlowLayout.place(box.node, offset: offset, middleWidth: middleWidth, spin: state.spin)
             if shown[id] == nil {
                 shown[id] = box.node
                 root.addChildNode(box.node)
@@ -429,7 +429,7 @@ private final class CoverFlowStage: NSObject, SCNSceneRendererDelegate, @uncheck
     }
 }
 
-final class CoverFlowView: SCNView {
+final class BoxFlowView: SCNView {
     var canLaunch = true
     var onSelect: (Game.ID) -> Void = { _ in }
     var onLaunch: (Game.ID) -> Void = { _ in }
@@ -439,7 +439,7 @@ final class CoverFlowView: SCNView {
     private struct Slot {
         var content: GameBoxContent
         var node: SCNNode?
-        var size = BoxSize(width: CoverFlowLayout.usualWidth, height: 0, depth: 0)
+        var size = BoxSize(width: BoxFlowLayout.usualWidth, height: 0, depth: 0)
         var task: Task<Void, Never>?
     }
 
@@ -449,7 +449,7 @@ final class CoverFlowView: SCNView {
     /// The last selection this view was given or reported, so its own reports coming back don't move the row.
     private var selectedID: Game.ID?
 
-    private let stage: CoverFlowStage
+    private let stage: BoxFlowStage
     private enum Drag { case spin, row }
     private var drag: Drag?
     private var dragged = false
@@ -459,15 +459,15 @@ final class CoverFlowView: SCNView {
 
     /// Boxes on each side of the middle that are built ahead: those in view and two more, so a wide window has no
     /// empty ends. The ones past `keepReach` are let go.
-    private var buildReach = CoverFlowView.leastReach
+    private var buildReach = BoxFlowView.leastReach
     private var keepReach: Int { buildReach + 4 }
     private static let leastReach = 9
     private let pointsPerGame: CGFloat = 90
 
     init() {
-        stage = CoverFlowStage(reach: Self.leastReach)
+        stage = BoxFlowStage(reach: Self.leastReach)
         super.init(frame: .zero, options: nil)
-        scene = CoverFlowLayout.makeScene()
+        scene = BoxFlowLayout.makeScene()
         pointOfView = scene?.rootNode.childNode(withName: "camera", recursively: false)
         backgroundColor = .clear
         antialiasingMode = .multisampling4X
@@ -490,8 +490,8 @@ final class CoverFlowView: SCNView {
         let changed = newSize != frame.size
         super.setFrameSize(newSize)
         guard changed, newSize.width > 0, newSize.height > 0 else { return }
-        pointOfView?.camera?.fieldOfView = CoverFlowLayout.fieldOfView(height: newSize.height)
-        let reach = max(Self.leastReach, CoverFlowLayout.visibleReach(in: newSize) + 2)
+        pointOfView?.camera?.fieldOfView = BoxFlowLayout.fieldOfView(height: newSize.height)
+        let reach = max(Self.leastReach, BoxFlowLayout.visibleReach(in: newSize) + 2)
         if reach != buildReach {
             buildReach = reach
             stage.update { $0.reach = CGFloat(reach) }
@@ -559,10 +559,10 @@ final class CoverFlowView: SCNView {
 
     /// Hands the stage the boxes that are ready, each at its game's place in the row.
     private func arrange() {
-        var boxes: [Game.ID: CoverFlowStage.Box] = [:]
+        var boxes: [Game.ID: BoxFlowStage.Box] = [:]
         for (id, slot) in slots {
             guard let node = slot.node, let index = indexes[id] else { continue }
-            boxes[id] = CoverFlowStage.Box(node: node, size: slot.size, index: index)
+            boxes[id] = BoxFlowStage.Box(node: node, size: slot.size, index: index)
         }
         stage.update { $0.boxes = boxes }
     }
@@ -579,7 +579,7 @@ final class CoverFlowView: SCNView {
         slots[game.id]?.task?.cancel()
         // An edited game keeps its old box until the new one is ready.
         let old = slots[game.id]?.node
-        let size = slots[game.id]?.size ?? BoxSize(width: CoverFlowLayout.usualWidth, height: 0, depth: 0)
+        let size = slots[game.id]?.size ?? BoxSize(width: BoxFlowLayout.usualWidth, height: 0, depth: 0)
         let task = Task { [weak self] in
             let built = await Task.detached(priority: .userInitiated) { GameBox.build(content) }.value
             // Its textures go to the graphics card before it joins the scene, so the row doesn't stutter as it appears.
@@ -680,7 +680,7 @@ final class CoverFlowView: SCNView {
         drag = hit != nil && hit == headed ? .spin : .row
         if drag == .spin {
             // Taken on its way back to the front, it goes on from there.
-            pull = CoverFlowLayout.pull(forSpin: stage.update { state in
+            pull = BoxFlowLayout.pull(forSpin: stage.update { state in
                 state.isSpinHeld = true
                 state.spinVelocity = 0
                 return state.spin
@@ -695,9 +695,9 @@ final class CoverFlowView: SCNView {
         switch drag {
         case .spin:
             // Held near the limit, so a hand that went far past it doesn't have to come all the way back.
-            let most = CoverFlowLayout.mostSpin * 2.5
+            let most = BoxFlowLayout.mostSpin * 2.5
             pull = min(max(pull + event.deltaX * 0.011, -most), most)
-            let spin = CoverFlowLayout.spin(forPull: pull)
+            let spin = BoxFlowLayout.spin(forPull: pull)
             stage.update { $0.spin = spin }
             wake()
         case .row:
