@@ -24,6 +24,8 @@ struct ContentView: View {
     @State private var fadingLayout: LibraryLayout?
     /// The grid is mounted, transparent, for the switch about to start; see `prepareGrid(_:)`.
     @State private var isPreparingGrid = false
+    /// Box Flow is mounted, transparent, until its boxes are drawn and the switch to it starts.
+    @State private var isPreparingBoxFlow = false
     @State private var searchFocused = false
     @State private var systemPickerWidth: CGFloat = 88
     @State private var sortOrder = [KeyPathComparator(\Game.title)]
@@ -34,6 +36,10 @@ struct ContentView: View {
     @State private var listCenter = 0
     /// Whether the list has been made again for the window on screen; see `rebuildListOnceShown()`.
     @State private var listRebuiltForWindow = false
+    /// The layout the window opens in is in place: the list centered, or Box Flow's boxes drawn. The window waits for it
+    /// to fade in; see `LaunchKeyView.openIfReady()`.
+    @State private var isContentReady = false
+    @State private var awaitsListCenter = false
     @State private var searchOwnsFocus = false
     @State private var inset = InsetWidth()
     @State private var isReturningToList = false
@@ -119,7 +125,8 @@ struct ContentView: View {
                 searchOwnsFocus: searchOwnsFocus,
                 isWide: layout != .list,
                 isGrid: layout == .grid,
-                selectedRow: displayed.firstIndex { model.selection.contains($0.id) }
+                selectedRow: displayed.firstIndex { model.selection.contains($0.id) },
+                isContentReady: isContentReady
             ) {
                 model.launchSelected()
             } onArrow: { arrow in
@@ -133,10 +140,20 @@ struct ContentView: View {
                 inset.width = width
             } onWindowShown: {
                 rebuildListOnceShown()
+            } onListCentered: {
+                guard awaitsListCenter else { return }
+                awaitsListCenter = false
+                isContentReady = true
             }
         }
         .background(DefaultWindowFrame(resets: model.viewResets))
+        .task {
+            // Once the window has settled.
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled, layout != .boxFlow { await BoxFlowWarmUp.run() }
+        }
         .onChange(of: model.viewResets) {
+            isPreparingBoxFlow = false
             if layout != .list { returnToList { layout = .list } }
             sortOrder = [KeyPathComparator(\Game.title)]
             columns = TableColumnCustomization<Game>()
@@ -151,6 +168,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: layout) { _, layout in
+            isContentReady = true
             layoutSwitches += 1
             let switchNumber = layoutSwitches
             Task {
@@ -243,6 +261,22 @@ struct ContentView: View {
         }
     }
 
+    /// Starts the switch once Box Flow has drawn its boxes.
+    private func showPreparedBoxFlow() {
+        guard isPreparingBoxFlow else { return }
+        withAnimation(.easeInOut(duration: 0.3)) {
+            fadingLayout = layout
+            layout = .boxFlow
+            isPreparingBoxFlow = false
+        }
+    }
+
+    private func prepareBoxFlow() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { isPreparingBoxFlow = true }
+    }
+
     /// The wider minimum goes first and the inspector comes in on the next pass. In one pass they add up,
     /// and the window grows to hold both.
     private func returnToList(_ change: @escaping () -> Void) {
@@ -326,9 +360,15 @@ struct ContentView: View {
     /// Marks the old layout as fading in the same transaction as the switch, so it is never removed and inserted again.
     private var layoutSelection: Binding<LibraryLayout> {
         Binding(
-            get: { layout },
+            // The layout switch answers the click at once, while Box Flow is being prepared.
+            get: { isPreparingBoxFlow ? .boxFlow : layout },
             set: { newLayout in
+                if newLayout != .boxFlow { isPreparingBoxFlow = false }
                 guard newLayout != layout else { return }
+                if newLayout == .boxFlow, fadingLayout != .boxFlow {
+                    if !isPreparingBoxFlow { prepareBoxFlow() }
+                    return
+                }
                 if newLayout == .grid, fadingLayout != .grid {
                     prepareGrid {
                         withAnimation(.easeInOut(duration: 0.3)) {
@@ -422,14 +462,18 @@ struct ContentView: View {
                 .opacity(layout == .grid ? 1 : 0)
                 .allowsHitTesting(layout == .grid)
             }
-            if layout == .boxFlow || fadingLayout == .boxFlow {
+            if layout == .boxFlow || fadingLayout == .boxFlow || isPreparingBoxFlow {
                 BoxFlow(
                     games: displayed,
                     selection: $model.selection,
                     finalWidth: windowWidth,
                     canLaunch: !model.isRunning,
                     onLaunch: { model.launch(ids: $0) },
-                    onReveal: { model.reveal(ids: $0) }
+                    onReveal: { model.reveal(ids: $0) },
+                    onDrawn: {
+                        isContentReady = true
+                        showPreparedBoxFlow()
+                    }
                 )
                 .opacity(layout == .boxFlow ? 1 : 0)
                 .allowsHitTesting(layout == .boxFlow)
@@ -531,12 +575,17 @@ struct ContentView: View {
     private func rebuildListOnceShown() {
         guard !listRebuiltForWindow else { return }
         listRebuiltForWindow = true
-        guard layout == .list else { return }
+        guard layout == .list else {
+            // Box Flow tells when its boxes are drawn.
+            if layout == .grid { isContentReady = true }
+            return
+        }
         tableGeneration += 1
         Task {
             // The new table is in the window on the next pass; its column rules apply then.
             try? await Task.sleep(for: .milliseconds(100))
             columnChanges += 1
+            awaitsListCenter = true
             listCenter += 1
             listClaim += 1
         }
@@ -685,12 +734,14 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
     var isWide: Bool
     var isGrid: Bool
     var selectedRow: Int?
+    var isContentReady: Bool
     var onLaunch: () -> Void
     var onArrow: (ArrowKey) -> Int?
     var onTableClick: () -> Void
     var onSearchClick: () -> Void
     var onInspectorWidth: (CGFloat) -> Void
     var onWindowShown: () -> Void
+    var onListCentered: () -> Void
 
     func makeNSView(context: Context) -> LaunchKeyView {
         LaunchKeyView(
@@ -709,9 +760,11 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.onSearchClick = onSearchClick
         nsView.onInspectorWidth = onInspectorWidth
         nsView.onWindowShown = onWindowShown
+        nsView.onListCentered = onListCentered
         nsView.isRunning = isRunning
         nsView.searchOwnsFocus = searchOwnsFocus
         nsView.selectedRow = selectedRow
+        nsView.isContentReady = isContentReady
         // The grid first: a switch to a wide layout reads it.
         nsView.isGrid = isGrid
         nsView.isWide = isWide
@@ -736,7 +789,15 @@ private final class LaunchKeyView: NSView {
     var onSearchClick: () -> Void
     var onInspectorWidth: (CGFloat) -> Void
     var onWindowShown: () -> Void = {}
+    /// The list has the selected game in its middle, or has none to bring there.
+    var onListCentered: () -> Void = {}
     private var windowShown = false
+    /// The window opens transparent and fades in once the toolbar and the layout are in place.
+    private enum Opening { case waiting, hidden, done }
+    private var opening = Opening.waiting
+    var isContentReady = false {
+        didSet { if isContentReady != oldValue { openIfReady() } }
+    }
     private let runningLight = RunningLightView()
     private let columnFitter = ColumnFitter()
     var isRunning = false {
@@ -763,7 +824,8 @@ private final class LaunchKeyView: NSView {
                 holdToolbarGlass()
                 coverInspectorEdge()
                 fitListBackdrops()
-                holdGridPocket()
+                // Opened in the grid, there is no crossfade to wait for.
+                if opening == .done { holdGridPocket() }
                 showRunningLight()
                 if !isWide { centerSelectedRow() }
             }
@@ -823,6 +885,7 @@ private final class LaunchKeyView: NSView {
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         guard window != nil else { return }
+        hideUntilReady()
         if let keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             guard let self else { return event }
             return self.handleKey(event)
@@ -865,6 +928,37 @@ private final class LaunchKeyView: NSView {
             }
         })
         settleWindow()
+    }
+
+    /// At launch the toolbar moves the layout switch and search as it is measured, the list jumps to the selected game,
+    /// and the covers come in, each at its own time. None of it shows: the whole window fades in after it.
+    private func hideUntilReady() {
+        guard opening == .waiting, let window else { return }
+        opening = .hidden
+        // Not quite 0: macOS draws no frames of Box Flow in a window it takes for invisible.
+        window.alphaValue = 0.01
+        // Whatever is still missing by then, the window shows.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.fadeWindowIn() }
+    }
+
+    /// The toolbar is in place once two measures of the inset agree.
+    private func openIfReady() {
+        guard opening == .hidden, isContentReady, trailingRoom != nil, lastInspectorWidth != nil,
+              widthChecks == 0, !widthCheckPending
+        else { return }
+        fadeWindowIn()
+    }
+
+    private func fadeWindowIn() {
+        guard opening == .hidden, let window else { return }
+        opening = .done
+        // Opened in the grid, the frosted edge is there from the first frame.
+        hideMainTitlebarBackground()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            window.animator().alphaValue = 1
+        }
     }
 
     /// Places the toolbar inset, the title bar background, and the running light for the window as it is now shown.
@@ -1291,6 +1385,7 @@ private final class LaunchKeyView: NSView {
         defer { lastInspectorWidth = width }
         if let last = lastInspectorWidth, abs(last - width) <= 0.5 {
             widthChecks = 0
+            openIfReady()
             return
         }
         guard CACurrentMediaTime() >= layoutSwitchEnd, !widthCheckPending, widthChecks < 10 else { return }
@@ -1359,7 +1454,7 @@ private final class LaunchKeyView: NSView {
     /// Back from the grid, and at launch, the selected game sits in the middle of the list.
     /// The table joins the window a few passes later, so it is tried again for up to a second.
     func centerSelectedRow(attempt: Int = 0) {
-        guard let index = selectedRow else { return }
+        guard let index = selectedRow else { return reportListCentered() }
         if let table = findTable(in: window?.contentView) as? NSTableView,
            let scroll = table.enclosingScrollView, index < table.numberOfRows {
             let clip = scroll.contentView
@@ -1371,12 +1466,18 @@ private final class LaunchKeyView: NSView {
             let y = min(max(row.midY - visible / 2 - insets.top, lowest), highest)
             clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
             scroll.reflectScrolledClipView(clip)
+            reportListCentered()
             return
         }
-        guard attempt < 20 else { return }
+        guard attempt < 20 else { return reportListCentered() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             self?.centerSelectedRow(attempt: attempt + 1)
         }
+    }
+
+    /// On the next pass: the list can be centered during a view update, and the column rules asked for with it come first.
+    private func reportListCentered() {
+        DispatchQueue.main.async { [weak self] in self?.onListCentered() }
     }
 
     private func handleClick(_ event: NSEvent) -> NSEvent {

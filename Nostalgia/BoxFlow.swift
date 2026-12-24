@@ -11,6 +11,8 @@ struct BoxFlow: View {
     var canLaunch: Bool
     var onLaunch: (Set<Game.ID>) -> Void
     var onReveal: (Set<Game.ID>) -> Void
+    /// The boxes in view are all on screen. The switch to Box Flow, or the window opening in it, waits for this.
+    var onDrawn: () -> Void
 
     private var selected: Game? {
         games.first { selection.contains($0.id) }
@@ -25,7 +27,8 @@ struct BoxFlow: View {
                     canLaunch: canLaunch,
                     onSelect: { selection = [$0] },
                     onLaunch: { onLaunch([$0]) },
-                    onReveal: { onReveal([$0]) }
+                    onReveal: { onReveal([$0]) },
+                    onDrawn: onDrawn
                 )
                 .overlay {
                     GeometryReader { area in
@@ -68,6 +71,7 @@ private struct BoxFlowScene: NSViewRepresentable {
     var onSelect: (Game.ID) -> Void
     var onLaunch: (Game.ID) -> Void
     var onReveal: (Game.ID) -> Void
+    var onDrawn: () -> Void
 
     func makeNSView(context: Context) -> BoxFlowView { BoxFlowView() }
 
@@ -76,6 +80,7 @@ private struct BoxFlowScene: NSViewRepresentable {
         view.onSelect = onSelect
         view.onLaunch = onLaunch
         view.onReveal = onReveal
+        view.onDrawn = onDrawn
         view.show(games, selectedID: selectedID)
     }
 
@@ -212,6 +217,25 @@ enum BoxFlowLayout {
     }()
 }
 
+/// Draws a box of each kind out of sight, so the graphics card has their shaders before Box Flow first opens.
+/// Compiling them then held up the main thread for a third of a second.
+enum BoxFlowWarmUp {
+    static func run() async {
+        await Task.detached(priority: .utility) {
+            let scene = BoxFlowLayout.makeScene()
+            for (index, system) in [GameSystem.nes, .playstation, .playstation2].enumerated() {
+                let box = GameBox.build(GameBoxContent(system: system, title: system.title)).node
+                BoxFlowLayout.place(box, offset: CGFloat(index - 1), middleWidth: BoxFlowLayout.usualWidth)
+                scene.rootNode.addChildNode(box)
+            }
+            let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+            renderer.scene = scene
+            renderer.pointOfView = scene.rootNode.childNode(withName: "camera", recursively: false)
+            _ = renderer.snapshot(atTime: 0, with: CGSize(width: 320, height: 200), antialiasingMode: .multisampling4X)
+        }.value
+    }
+}
+
 /// The light around the box in the middle once it is clicked. It is drawn before the boxes, on a plane through the
 /// middle of the box, so it only shows around it.
 private final class BoxFlowAura {
@@ -300,6 +324,8 @@ private final class BoxFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked
         /// The game the light is around, the last one while it goes out, and its box.
         var lightID: Game.ID?
         var lightBox: Box?
+        /// Frames still to draw before the boxes in view count as on screen; nil when nobody waits for them.
+        var framesToDrawn: Int?
 
         var isSettled: Bool {
             position == target && velocity == 0 && !isSpinHeld && spin == 0 && spinVelocity == 0
@@ -316,6 +342,8 @@ private final class BoxFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked
     /// Called on the main thread as another game reaches the middle, and when the row comes to rest.
     var onMiddle: @MainActor () -> Void = {}
     var onRest: @MainActor () -> Void = {}
+    /// Called once on the main thread, when the boxes in view are on screen.
+    var onDrawn: @MainActor () -> Void = {}
 
     private let lock = NSLock()
     private var state: State
@@ -391,6 +419,15 @@ private final class BoxFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked
         }
     }
 
+    func renderer(_ renderer: any SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        let isDrawn = lock.withLock {
+            guard let left = state.framesToDrawn else { return false }
+            state.framesToDrawn = left > 1 ? left - 1 : nil
+            return left <= 1
+        }
+        if isDrawn { DispatchQueue.main.async { self.onDrawn() } }
+    }
+
     private struct Leaving: @unchecked Sendable {
         let nodes: [SCNNode]
     }
@@ -434,6 +471,12 @@ final class BoxFlowView: SCNView {
     var onSelect: (Game.ID) -> Void = { _ in }
     var onLaunch: (Game.ID) -> Void = { _ in }
     var onReveal: (Game.ID) -> Void = { _ in }
+    var onDrawn: () -> Void = {}
+
+    /// How far the view is with its first boxes. Until they are on screen and have faded in, only those in view are
+    /// built, so they are ready sooner and nothing else is uploaded during the fade.
+    private enum Opening { case building, drawing, fading, done }
+    private var opening = Opening.building
 
     /// A box in the scene or on its way there.
     private struct Slot {
@@ -478,8 +521,38 @@ final class BoxFlowView: SCNView {
             guard let self, self.stage.update({ $0.isSettled }) else { return }
             self.rendersContinuously = false
         }
+        stage.onDrawn = { [weak self] in self?.finishOpening() }
         delegate = stage
+        // A window out of sight draws no frames, and the switch must not wait for them forever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.finishOpening() }
     }
+
+    /// Asks the stage to tell when the boxes in view are drawn, once they are all built.
+    private func checkOpening() {
+        guard opening == .building, frame.width > 0, frame.height > 0 else { return }
+        let middle = Int(stage.update { $0.position }.rounded())
+        for index in middle - openingReach...middle + openingReach where games.indices.contains(index) {
+            if slots[games[index].id]?.node == nil { return }
+        }
+        opening = .drawing
+        // The first frame puts the boxes in the scene, and the second one is drawn once the first is on its way.
+        stage.update { $0.framesToDrawn = 2 }
+        wake()
+    }
+
+    private func finishOpening() {
+        guard opening == .building || opening == .drawing else { return }
+        opening = .fading
+        onDrawn()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.opening = .done
+            self.fill()
+        }
+    }
+
+    /// The boxes in view on each side, and one more since a narrow box in the middle lets the others closer.
+    private var openingReach: Int { min(BoxFlowLayout.visibleReach(in: frame.size) + 1, buildReach) }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
@@ -495,8 +568,9 @@ final class BoxFlowView: SCNView {
         if reach != buildReach {
             buildReach = reach
             stage.update { $0.reach = CGFloat(reach) }
-            if !games.isEmpty { fill() }
         }
+        if !games.isEmpty { fill() }
+        checkOpening()
         wake()
     }
 
@@ -506,7 +580,7 @@ final class BoxFlowView: SCNView {
             games = newGames
             indexes = Dictionary(newGames.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         }
-        guard changed || newSelection != selectedID else { return }
+        guard changed || newSelection != selectedID else { return checkOpening() }
         let isFirst = selectedID == nil
         let moved = newSelection != selectedID
         selectedID = newSelection
@@ -542,6 +616,8 @@ final class BoxFlowView: SCNView {
 
     /// Builds the boxes near the middle and lets the far ones go.
     private func fill() {
+        // The size tells which boxes are in view.
+        guard frame.width > 0, frame.height > 0 else { return }
         let middle = Int(stage.update { $0.position }.rounded())
         for (id, slot) in slots {
             if let index = indexes[id], abs(index - middle) <= keepReach { continue }
@@ -549,7 +625,7 @@ final class BoxFlowView: SCNView {
             slots[id] = nil
         }
         // From the middle out, so the boxes in view come first.
-        for step in 0...buildReach {
+        for step in 0...(opening == .done ? buildReach : openingReach) {
             for index in step == 0 ? [middle] : [middle + step, middle - step] where games.indices.contains(index) {
                 prepare(games[index])
             }
@@ -565,6 +641,7 @@ final class BoxFlowView: SCNView {
             boxes[id] = BoxFlowStage.Box(node: node, size: slot.size, index: index)
         }
         stage.update { $0.boxes = boxes }
+        checkOpening()
     }
 
     private func upload(_ box: GameBox.Built) async {

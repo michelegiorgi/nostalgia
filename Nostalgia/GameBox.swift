@@ -14,6 +14,11 @@ struct GameBoxContent: Hashable, Sendable {
         cover = game.cover
         title = game.title
     }
+
+    init(system: GameSystem, title: String) {
+        self.system = system
+        self.title = title
+    }
 }
 
 /// The packaging a system's games were sold in. One unit is a centimeter.
