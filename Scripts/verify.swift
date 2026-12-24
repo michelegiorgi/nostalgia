@@ -283,15 +283,18 @@ if arcadeGames.contains(where: { $0.fileName == "neogeo.zip" }) {
     fputs("the Neo Geo BIOS is listed as a game\n", stderr)
     failed = true
 }
-if arcadeGames.first(where: { $0.fileName == "somegame.zip" })?.title != "Some Game - Subtitle" {
-    fputs("arcade title is not FinalBurn Neo's name\n", stderr)
-    failed = true
+// Every set has FinalBurn Neo's name. The title drops the cartridge codes; the cover is still looked up by the full name.
+let neoGames = arcadeGames.filter { $0.emulator == .fbneo }
+let neoSets = ArcadeList.shared
+for game in neoGames {
+    let name = neoSets[(game.fileName as NSString).deletingPathExtension]?.title
+    if name == nil || game.coverTitle != name || game.title != ArcadeList.displayTitle(game.coverTitle) {
+        fputs("arcade title of \(game.fileName): \(game.title) / \(game.coverTitle)\n", stderr)
+        failed = true
+    }
 }
-// The title drops the cartridge codes; the cover is still looked up by the full name.
-let somegame2 = arcadeGames.first { $0.fileName == "somegame2.zip" }
-if somegame2?.title != "Some Game - Subtitle/II"
-    || somegame2?.coverTitle != "Some Game - Subtitle/II (ABC-1234 ~ ABH-1234)" {
-    fputs("arcade short title: \(String(describing: somegame2?.title)) / \(String(describing: somegame2?.coverTitle))\n", stderr)
+if !neoGames.contains(where: { $0.title != $0.coverTitle }) {
+    fputs("no arcade title is shorter than its full name\n", stderr)
     failed = true
 }
 if ArcadeList.displayTitle("First Name / Second-Name (Neo-Geo, ABC-083)") != "First Name"
