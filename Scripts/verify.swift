@@ -43,12 +43,12 @@ let expected = [
     "nintendo64": 2,
     "gamecube": 3,
     "wii": 0,
-    "arcade": 6,
+    "arcade": 7,
     "nes": 18,
     "snes": 7,
     "masterSystem": 5,
     "megaDrive": 12,
-    "saturn": 7,
+    "saturn": 6,
 ]
 for (key, value) in expected {
     let got = counts[key, default: 0]
@@ -60,7 +60,7 @@ for (key, value) in expected {
 }
 print("total=\(games.count)")
 if games.count != 74 {
-    fputs("total: expected 74 (9+2+3+2+3+6+18+7+5+12+7), found \(games.count)\n", stderr)
+    fputs("total: expected 74 (9+2+3+2+3+7+18+7+5+12+6), found \(games.count)\n", stderr)
     failed = true
 }
 
