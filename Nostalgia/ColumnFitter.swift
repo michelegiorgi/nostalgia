@@ -1,7 +1,8 @@
 import AppKit
 
 /// Keeps the list's columns as wide as the list, each with its share of the width, so a wider or narrower window
-/// changes all of them in proportion. The shares change only when the user drags a column's edge.
+/// changes all of them in proportion. The shares change only when the user drags a column's edge. Together they are
+/// never wider than the list, which never scrolls sideways.
 @MainActor
 final class ColumnFitter {
     private weak var table: NSTableView?
@@ -14,6 +15,17 @@ final class ColumnFitter {
     private var fitPending = false
     /// The grid and Box Flow take the whole window while the list fades, and its columns stay as they are.
     var isPaused = false
+    /// The width the list ends at while the inspector slides back in. The columns take it from the start: following the
+    /// inspector they were a frame late, too wide for the list, and its rows lost and got back their rounded ends.
+    var finalWidth: CGFloat? {
+        didSet { if finalWidth != oldValue { fit() } }
+    }
+    /// The widths under which the columns get smaller only when all of them together don't fit. AppKit holds a column
+    /// to its own minimum, so that one is lowered then, and the first is kept here with the lowered one.
+    private var loweredMinimums: [ObjectIdentifier: (own: CGFloat, lowered: CGFloat)] = [:]
+    /// The space around and between the columns as last measured at rest. While a column's width is changing, the table
+    /// still has the places from before it, and a measure is off by the change.
+    private var spacing: CGFloat = 0
 
     /// Takes over the table's columns, since every new table comes with AppKit's own resizing.
     func attach(to table: NSTableView) {
@@ -24,6 +36,8 @@ final class ColumnFitter {
         if self.table !== table, let clip = table.enclosingScrollView?.contentView {
             detach()
             self.table = table
+            table.enclosingScrollView?.hasHorizontalScroller = false
+            table.enclosingScrollView?.horizontalScrollElasticity = .none
             clip.postsFrameChangedNotifications = true
             frameObserver = NotificationCenter.default.addObserver(
                 forName: NSView.frameDidChangeNotification, object: clip, queue: nil
@@ -53,6 +67,7 @@ final class ColumnFitter {
         insetsObservation = nil
         observedColumns = []
         widthObservations = []
+        loweredMinimums = [:]
         isDragging = false
         table = nil
     }
@@ -61,7 +76,23 @@ final class ColumnFitter {
         guard !isPaused, !isDragging, let table else { return }
         let columns = table.tableColumns.filter { !$0.isHidden }
         let shares = ColumnShares.load()
-        resize(columns, shares: columns.map { shares[$0.title] ?? $0.width }, to: room(in: table))
+        spacing = measuredSpacing(in: table)
+        let room = room(in: table)
+        resize(columns, shares: columns.map { shares[$0.title] ?? $0.width }, to: room)
+        limit(columns, to: room)
+    }
+
+    /// The widest each column can be dragged: those before it stay, and those after it go down to their minimums.
+    private func limit(_ columns: [NSTableColumn], to room: CGFloat) {
+        guard room > 0 else { return }
+        isFitting = true
+        defer { isFitting = false }
+        var before: CGFloat = 0
+        for (index, column) in columns.enumerated() {
+            let after = columns[(index + 1)...].reduce(0) { $0 + $1.minWidth }
+            column.maxWidth = max(column.width, room - before - after)
+            before += column.width
+        }
     }
 
     private func widthChanged() {
@@ -108,22 +139,39 @@ final class ColumnFitter {
 
     /// The width the visible columns can have together: the list's, without its side insets and the space between columns.
     private func room(in table: NSTableView) -> CGFloat {
+        guard let clip = table.enclosingScrollView?.contentView else { return 0 }
+        let now = clip.frame.width - clip.contentInsets.left - clip.contentInsets.right
+        return min(now, finalWidth ?? now) - spacing
+    }
+
+    private func measuredSpacing(in table: NSTableView) -> CGFloat {
         let visible = table.tableColumns.indices.filter { !table.tableColumns[$0].isHidden }
-        guard let first = visible.first, let last = visible.last,
-              let clip = table.enclosingScrollView?.contentView
-        else { return 0 }
+        guard let first = visible.first, let last = visible.last else { return 0 }
         let leading = table.rect(ofColumn: first).minX
         let widths = visible.reduce(0) { $0 + table.tableColumns[$1].width }
-        let spacing = table.rect(ofColumn: last).maxX - leading - widths
-        return clip.frame.width - clip.contentInsets.left - clip.contentInsets.right - 2 * leading - spacing
+        return table.rect(ofColumn: last).maxX + leading - widths
     }
 
     private func resize(_ columns: [NSTableColumn], shares: [CGFloat], to room: CGFloat) {
         guard !columns.isEmpty, room > 0 else { return }
-        let widths = ColumnShares.widths(shares: shares, minimums: columns.map(\.minWidth), room: room)
+        let widths = ColumnShares.widths(shares: shares, minimums: columns.map(minimum), room: room)
         isFitting = true
         defer { isFitting = false }
-        for (column, width) in zip(columns, widths) where column.width != width { column.width = width }
+        for (column, width) in zip(columns, widths) {
+            let own = minimum(of: column)
+            let lowest = min(own, width)
+            if column.minWidth != lowest { column.minWidth = lowest }
+            loweredMinimums[ObjectIdentifier(column)] = lowest < own ? (own, lowest) : nil
+            guard column.width != width else { continue }
+            column.maxWidth = max(column.maxWidth, width)
+            column.width = width
+        }
+    }
+
+    /// The column's own minimum, also while a lower one is set on it.
+    private func minimum(of column: NSTableColumn) -> CGFloat {
+        guard let kept = loweredMinimums[ObjectIdentifier(column)], kept.lowered == column.minWidth else { return column.minWidth }
+        return kept.own
     }
 }
 
@@ -157,8 +205,10 @@ enum ColumnShares {
     }
 
     /// Whole points that add up to `room`. A column whose part is under its minimum gets the minimum, and the others
-    /// share the rest. Only when the minimums alone don't fit is the sum larger.
+    /// share the rest. When the minimums alone don't fit, all of them get smaller in proportion.
     static func widths(shares: [CGFloat], minimums: [CGFloat], room: CGFloat) -> [CGFloat] {
+        let least = minimums.reduce(0, +)
+        if least > room, room > 0 { return minimums.map { ($0 * room / least).rounded(.down) } }
         var widths = minimums
         var free = Set(shares.indices)
         while !free.isEmpty {

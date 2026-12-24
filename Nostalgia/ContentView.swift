@@ -277,14 +277,22 @@ struct ContentView: View {
         withTransaction(transaction) { isPreparingBoxFlow = true }
     }
 
-    /// The wider minimum goes first and the inspector comes in on the next pass. In one pass they add up,
-    /// and the window grows to hold both.
+    /// The wider minimum goes first and the inspector comes in once the window has the narrower one. Together they add
+    /// up, and the window grows to hold both. One pass was not always enough for the window to have it.
     private func returnToList(_ change: @escaping () -> Void) {
         isReturningToList = true
-        DispatchQueue.main.async {
-            change()
-            isReturningToList = false
+        func proceed(_ attempt: Int) {
+            DispatchQueue.main.async {
+                let window = NSApp.windows.first { $0.identifier?.rawValue == "main" }
+                if let window, window.contentMinSize.width > 680, attempt < 20 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { proceed(attempt + 1) }
+                    return
+                }
+                change()
+                isReturningToList = false
+            }
         }
+        proceed(0)
     }
 
     /// Play with the display choices behind its own menu indicator, like Safari's sidebar button.
@@ -820,6 +828,7 @@ private final class LaunchKeyView: NSView {
             if isWide != oldValue {
                 columnFitter.isPaused = isWide
                 layoutSwitchEnd = CACurrentMediaTime() + 0.8
+                holdFinalColumns()
                 fitTitlebarBackground()
                 holdToolbarGlass()
                 coverInspectorEdge()
@@ -834,6 +843,7 @@ private final class LaunchKeyView: NSView {
     private weak var heldGlassLayer: CALayer?
     private var savedGlassActions: [String: any CAAction]?
     private var glassHoldGeneration = 0
+    private var columnHoldGeneration = 0
     private weak var observedGridClip: NSClipView?
     private var gridScrollObserver: NSObjectProtocol?
     private var gridScrolled = false
@@ -1022,6 +1032,21 @@ private final class LaunchKeyView: NSView {
         }
     }
 
+    /// Back in the list, the columns are as wide as they will be beside the inspector until it has slid in.
+    private func holdFinalColumns() {
+        columnHoldGeneration += 1
+        let generation = columnHoldGeneration
+        guard !isWide, openInspectorWidth > 0, let window else {
+            columnFitter.finalWidth = nil
+            return
+        }
+        columnFitter.finalWidth = window.frame.width - openInspectorWidth
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, self.columnHoldGeneration == generation else { return }
+            self.columnFitter.finalWidth = nil
+        }
+    }
+
     /// Switching layouts makes the toolbar's glass container crossfade every group, which reads as a blink.
     /// While the layout switches, the container's effects layer runs no implicit transition, so the groups stay put.
     private func holdToolbarGlass() {
@@ -1127,6 +1152,36 @@ private final class LaunchKeyView: NSView {
         // Wider and taller than the list, which widens as the inspector slides out.
         mask.frame = CGRect(x: clip.bounds.minX - 5000, y: top, width: 20000, height: 10000)
         clip.layer?.mask = mask
+    }
+
+    /// The list fading in has no soft edge yet either, so its rows under the toolbar and the header come in once it has.
+    private func holdRowsUnderHeader(of scroll: NSScrollView) {
+        let clip = scroll.contentView
+        guard !isWide, let header = (scroll.documentView as? NSTableView)?.headerView else { return }
+        let top = clip.convert(header.bounds, from: header).maxY
+        let mask = CALayer()
+        let rows = CALayer()
+        rows.backgroundColor = .black
+        let under = CALayer()
+        under.backgroundColor = .black
+        under.opacity = 0
+        mask.addSublayer(rows)
+        mask.addSublayer(under)
+        // The mask moves with the rows as they scroll, so it is placed around where the list stands now.
+        mask.frame = CGRect(x: clip.bounds.minX - 5000, y: top - 5000, width: 20000, height: 15000)
+        under.frame = CGRect(x: 0, y: 0, width: 20000, height: 5000)
+        rows.frame = CGRect(x: 0, y: 5000, width: 20000, height: 10000)
+        clip.layer?.mask = mask
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak clip] in
+            guard let clip, clip.layer?.mask === mask else { return }
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.2)
+            CATransaction.setCompletionBlock {
+                MainActor.assumeIsolated { if clip.layer?.mask === mask { clip.layer?.mask = nil } }
+            }
+            under.opacity = 1
+            CATransaction.commit()
+        }
     }
 
     /// macOS takes the frosted edge apart while the inspector slides back in, and the covers under the toolbar would
@@ -1457,6 +1512,8 @@ private final class LaunchKeyView: NSView {
         guard let index = selectedRow else { return reportListCentered() }
         if let table = findTable(in: window?.contentView) as? NSTableView,
            let scroll = table.enclosingScrollView, index < table.numberOfRows {
+            // Before the list has faded in, so its columns don't change in view.
+            applyColumnRules()
             let clip = scroll.contentView
             let insets = clip.contentInsets
             let visible = clip.bounds.height - insets.top - insets.bottom
@@ -1466,11 +1523,12 @@ private final class LaunchKeyView: NSView {
             let y = min(max(row.midY - visible / 2 - insets.top, lowest), highest)
             clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
             scroll.reflectScrolledClipView(clip)
+            if CACurrentMediaTime() < layoutSwitchEnd { holdRowsUnderHeader(of: scroll) }
             reportListCentered()
             return
         }
-        guard attempt < 20 else { return reportListCentered() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+        guard attempt < 100 else { return reportListCentered() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in
             self?.centerSelectedRow(attempt: attempt + 1)
         }
     }
