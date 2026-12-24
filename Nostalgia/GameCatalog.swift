@@ -59,7 +59,7 @@ enum GameCatalog {
             + normalizedReleases(database: database, systemID: systemID, stem: stem)
         var urls: [URL] = []
         let preferred = openVGDB(fileName: fileName, stem: stem, system: system)?.coverURL
-        for url in [preferred].compactMap { $0 } + records.compactMap(\.coverURL) where !urls.contains(url) {
+        for url in [preferred].compactMap({ $0 }) + records.compactMap(\.coverURL) where !urls.contains(url) {
             urls.append(url)
         }
         return urls
