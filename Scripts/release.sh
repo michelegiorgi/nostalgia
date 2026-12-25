@@ -1,11 +1,17 @@
 #!/bin/zsh
 # Builds Nostalgia, signs it with the Developer ID and notarizes it, signs the archive with the Sparkle key in the login keychain, and publishes a GitHub release
 # with the archive and appcast.xml; see docs/adr/0014-updates.md. Run outside the sandbox:
-#   Scripts/release.sh 1.1.0
+#   Scripts/release.sh 1.1.0 build/notes.md
+# The second argument is the release notes, in Markdown.
 set -euo pipefail
 
-version=${1:?usage: Scripts/release.sh <version>}
+version=${1:?usage: Scripts/release.sh <version> <notes.md>}
+notes=${${2:?usage: Scripts/release.sh <version> <notes.md>}:A}
 [[ $version =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || { echo "The version needs three numbers, as in 1.0.0." >&2; exit 1; }
+[[ -s $notes ]] || { echo "No release notes in $notes." >&2; exit 1; }
+# The update window shows the notes up to their Install heading, which is for a first download.
+summary=$(sed '/^## Install/,$d' "$notes")
+[[ -n $summary && $summary != *']]>'* ]] || { echo "The notes need text before Install, and can't contain ]]>." >&2; exit 1; }
 tag="v$version"
 repo=michelegiorgi/nostalgia
 root=${0:A:h:h}
@@ -59,7 +65,7 @@ cat > "$out/appcast.xml" <<EOF
       <sparkle:version>$build</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/$repo/releases/tag/$tag</sparkle:releaseNotesLink>
+      <description sparkle:format="markdown"><![CDATA[$summary]]></description>
       <enclosure url="https://github.com/$repo/releases/download/$tag/$zip" type="application/octet-stream" $signature />
     </item>
   </channel>
@@ -68,5 +74,5 @@ EOF
 
 git tag "$tag"
 git push origin "$tag"
-gh release create "$tag" "$out/$zip" "$out/appcast.xml" --repo "$repo" --title "Nostalgia $version" --generate-notes
+gh release create "$tag" "$out/$zip" "$out/appcast.xml" --repo "$repo" --title "Nostalgia $version" --notes-file "$notes"
 echo "Published $tag. Now write its version and date in index.html on the website, and deploy it."
