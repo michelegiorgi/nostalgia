@@ -1,8 +1,8 @@
 # Nostalgia
 
-Your retro game library on macOS.
+All your retro games in one Mac app. Nostalgia gathers the games of the emulators installed on your Mac into one clean, native window, and starts them from there.
 
-Nostalgia gathers the games of the emulators installed on your Mac into one clean, native window, and starts them from there.
+![The Nostalgia window: the list of games, with the cover and details of the selected one beside it](docs/cover.png)
 
 Nostalgia does not condone piracy. It includes no games and no BIOS files, and it does not replace the emulators. For each system you want in Nostalgia, install its emulator, set it up, and bring copies of games you own.
 
@@ -21,7 +21,7 @@ Nostalgia does not condone piracy. It includes no games and no BIOS files, and i
 
 ## Supported emulators
 
-Nostalgia is checked on macOS 27.2.1, against these versions:
+Nostalgia is checked on macOS 27.3.1, against these versions:
 
 | Emulator | Systems | Version |
 |---|---|---|
