@@ -217,17 +217,20 @@ enum BoxFlowLayout {
     }()
 }
 
-/// Draws a box of each kind out of sight, so the graphics card has their shaders before Box Flow first opens.
+/// Draws a box of each kind and the light out of sight, so the graphics card has their shaders before Box Flow first opens.
 /// Compiling them then held up the main thread for a third of a second.
 enum BoxFlowWarmUp {
     static func run() async {
         await Task.detached(priority: .utility) {
             let scene = BoxFlowLayout.makeScene()
+            let aura = BoxFlowAura()
             for (index, system) in [GameSystem.nes, .playstation, .playstation2].enumerated() {
-                let box = GameBox.build(GameBoxContent(system: system, title: system.title)).node
-                BoxFlowLayout.place(box, offset: CGFloat(index - 1), middleWidth: BoxFlowLayout.usualWidth)
-                scene.rootNode.addChildNode(box)
+                let box = GameBox.build(GameBoxContent(system: system, title: system.title))
+                BoxFlowLayout.place(box.node, offset: CGFloat(index - 1), middleWidth: BoxFlowLayout.usualWidth)
+                scene.rootNode.addChildNode(box.node)
+                if index == 1 { aura.show(around: box.size, at: box.node, level: 1) }
             }
+            scene.rootNode.addChildNode(aura.node)
             let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
             renderer.scene = scene
             renderer.pointOfView = scene.rootNode.childNode(withName: "camera", recursively: false)
@@ -236,7 +239,7 @@ enum BoxFlowWarmUp {
     }
 }
 
-/// The light around the box in the middle once it is clicked. It is drawn before the boxes, on a plane through the
+/// The light around the box in the middle, on as Box Flow opens and once a box is clicked. It is drawn before the boxes, on a plane through the
 /// middle of the box, so it only shows around it.
 private final class BoxFlowAura {
     let node: SCNNode
@@ -318,7 +321,7 @@ private final class BoxFlowStage: NSObject, SCNSceneRendererDelegate, @unchecked
         /// How far a jump runs: the boxes built on each side.
         var reach: CGFloat
         var boxes: [Game.ID: Box] = [:]
-        /// The game clicked, and how much of its light shows. It goes out as the row moves on.
+        /// The game clicked, or selected as Box Flow opens, and how much of its light shows. It goes out as the row moves on.
         var lit: Game.ID?
         var light: CGFloat = 0
         /// The game the light is around, the last one while it goes out, and its box.
@@ -535,6 +538,15 @@ final class BoxFlowView: SCNView {
             if slots[games[index].id]?.node == nil { return }
         }
         opening = .drawing
+        // The box in the middle has its light from the first frame, so it fades in with the row.
+        if let selectedID, slots[selectedID]?.node != nil {
+            tintAura()
+            stage.update { state in
+                state.lit = selectedID
+                state.lightID = selectedID
+                state.light = 1
+            }
+        }
         // The first frame puts the boxes in the scene, and the second one is drawn once the first is on its way.
         stage.update { $0.framesToDrawn = 2 }
         wake()
@@ -722,11 +734,13 @@ final class BoxFlowView: SCNView {
 
     /// Lights the box in the middle or on its way there, as selected, or puts the light out.
     private func light(_ id: Game.ID?) {
-        if id != nil {
-            effectiveAppearance.performAsCurrentDrawingAppearance { stage.aura.setTint(.controlAccentColor) }
-        }
+        if id != nil { tintAura() }
         stage.update { $0.lit = id }
         wake()
+    }
+
+    private func tintAura() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { stage.aura.setTint(.controlAccentColor) }
     }
 
     /// The game the row rests on or is headed to.
