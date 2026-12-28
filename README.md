@@ -36,7 +36,9 @@ Nostalgia is checked on macOS 27.3.1, against these versions:
 | BlastEm | CLI | Mega Drive | 1.0.0 |
 | Ymir | App | Saturn | 0.4.1 |
 
-Controllers, BIOS files, and per-game options stay in each emulator. Full screen on a monitor other than the main one needs a FinalBurn Neo and a BlastEm built to read `SDL_VIDEO_WINDOW_POS`; stock builds open on the menu bar display.
+Each version listed is the latest one available, and tested, when the app was released. Nostalgia may also work with an older or a newer version.
+
+Full screen on a monitor other than the main one needs a FinalBurn Neo and a BlastEm built to read `SDL_VIDEO_WINDOW_POS`.
 
 ## Requirements
 
