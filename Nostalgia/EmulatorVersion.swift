@@ -9,7 +9,7 @@ extension Emulator {
         case .duckstation: "0.1-13282"
         case .pcsx2: "2.8"
         case .flycast: "2.7"
-        case .dolphin: "2609"
+        case .dolphin: "2612"
         case .mupen64plus: "2.6"
         case .mesen: "2.1"
         case .blastem: "1.0"

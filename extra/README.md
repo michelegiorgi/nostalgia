@@ -110,6 +110,6 @@ The `video` block has `vsync on` and the `audio` block `buffer 2048`, with `sync
 
 ## Saturn with Ymir
 
-Ymir 0.4.1, the macOS release from GitHub, in `/Applications/Ymir.app`. Its profile is `~/Library/Application Support/StrikerX3/Ymir`.
+Ymir 0.4.3, the macOS release from GitHub, in `/Applications/Ymir.app`. Its profile is `~/Library/Application Support/StrikerX3/Ymir`.
 
 Ymir's own default mapping is already the six-button layout above, with ZL and ZR as the Saturn's L and R. Port 2 is set to a Control Pad. Ymir drops a Home binding for its Exit hotkey when it saves `Ymir.toml`, so Home does nothing there.

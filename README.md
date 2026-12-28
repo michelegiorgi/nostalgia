@@ -28,11 +28,11 @@ Nostalgia is checked on macOS 27.3.1, against these versions:
 | DuckStation | App | PlayStation | 0.1-13282 |
 | PCSX2 | App | PlayStation 2 | 2.8.2 |
 | Flycast | App | Dreamcast | 2.7 |
-| Dolphin | App | GameCube, Wii | 2609b |
+| Dolphin | App | GameCube, Wii | 2612 |
 | Mupen64Plus | CLI | Nintendo 64 | 2.6.0 |
 | Mesen | App | NES, SNES, Master System | 2.1.1 |
 | BlastEm | CLI | Mega Drive | 1.0.0 |
-| Ymir | App | Saturn | 0.4.1 |
+| Ymir | App | Saturn | 0.4.3 |
 | FinalBurn Neo (SDL2 port) | CLI | Arcade | 1.0.0.03 |
 | MAME | CLI | Arcade | 0.289 |
 
