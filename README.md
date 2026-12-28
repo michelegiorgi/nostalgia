@@ -23,18 +23,18 @@ Nostalgia does not condone piracy. It includes no games and no BIOS files, and i
 
 Nostalgia is checked on macOS 27.3.1, against these versions:
 
-| Emulator | Systems | Version |
-|---|---|---|
-| DuckStation | PlayStation | 0.1-13282 |
-| PCSX2 | PlayStation 2 | 2.8.2 |
-| Flycast | Dreamcast | 2.7 |
-| Dolphin | GameCube, Wii | 2609b |
-| Mupen64Plus | Nintendo 64 | 2.6.0 |
-| FinalBurn Neo (SDL2 port) | Arcade | 1.0.0.03 |
-| MAME | Arcade | 0.289 |
-| Mesen | NES, SNES, Master System | 2.1.1 |
-| BlastEm | Mega Drive | 1.0.0 |
-| Ymir | Saturn | 0.4.1 |
+| Emulator | Type | Systems | Version |
+|---|---|---|---|
+| DuckStation | App | PlayStation | 0.1-13282 |
+| PCSX2 | App | PlayStation 2 | 2.8.2 |
+| Flycast | App | Dreamcast | 2.7 |
+| Dolphin | App | GameCube, Wii | 2609b |
+| Mupen64Plus | CLI | Nintendo 64 | 2.6.0 |
+| FinalBurn Neo (SDL2 port) | CLI | Arcade | 1.0.0.03 |
+| MAME | CLI | Arcade | 0.289 |
+| Mesen | App | NES, SNES, Master System | 2.1.1 |
+| BlastEm | CLI | Mega Drive | 1.0.0 |
+| Ymir | App | Saturn | 0.4.1 |
 
 Controllers, BIOS files, and per-game options stay in each emulator. Full screen on a monitor other than the main one needs a FinalBurn Neo and a BlastEm built to read `SDL_VIDEO_WINDOW_POS`; stock builds open on the menu bar display.
 
