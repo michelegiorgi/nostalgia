@@ -30,11 +30,11 @@ Nostalgia is checked on macOS 27.3.1, against these versions:
 | Flycast | App | Dreamcast | 2.7 |
 | Dolphin | App | GameCube, Wii | 2609b |
 | Mupen64Plus | CLI | Nintendo 64 | 2.6.0 |
-| FinalBurn Neo (SDL2 port) | CLI | Arcade | 1.0.0.03 |
-| MAME | CLI | Arcade | 0.289 |
 | Mesen | App | NES, SNES, Master System | 2.1.1 |
 | BlastEm | CLI | Mega Drive | 1.0.0 |
 | Ymir | App | Saturn | 0.4.1 |
+| FinalBurn Neo (SDL2 port) | CLI | Arcade | 1.0.0.03 |
+| MAME | CLI | Arcade | 0.289 |
 
 Each version listed is the latest one available, and tested, when the app was released. Nostalgia may also work with an older or a newer version.
 
