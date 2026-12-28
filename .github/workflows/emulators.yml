@@ -1,0 +1,20 @@
+name: Emulator versions
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 Scripts/emulators.py --issues
+        env:
+          GH_TOKEN: ${{ github.token }}

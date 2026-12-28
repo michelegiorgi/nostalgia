@@ -26,4 +26,4 @@ UI copy, the README, and commit subjects are English. A commit subject is only a
 
 ## Build
 
-Compile with `xcodebuild` outside the sandbox. A sandboxed build breaks the `@Observable` macro. `Scripts/verify.swift` checks the library shape on this machine. Starting a game is outside that check.
+Compile with `xcodebuild` outside the sandbox. A sandboxed build breaks the `@Observable` macro. `Scripts/verify.swift` checks the library shape on this machine. Starting a game is outside that check. `Scripts/emulators.py` compares the emulator versions in the README with the latest ones upstream; a weekly GitHub workflow runs it and opens an issue for each newer one.
