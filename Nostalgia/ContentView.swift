@@ -132,6 +132,7 @@ struct ContentView: View {
             } onArrow: { arrow in
                 moveSelection(arrow)
             } onTableClick: {
+                searchOwnsFocus = false
                 searchFocused = false
             } onSearchClick: {
                 searchOwnsFocus = true
@@ -176,6 +177,8 @@ struct ContentView: View {
                 if layoutSwitches == switchNumber { fadingLayout = nil }
             }
             guard layout == .list else { return }
+            // The list takes the keyboard even after a search, so its selected row has the accent color and not gray.
+            searchOwnsFocus = false
             searchFocused = false
             listClaim += 1
         }
@@ -234,6 +237,7 @@ struct ContentView: View {
             let added = Set(model.importedGames)
             guard let first = displayed.first(where: { added.contains($0.id) }) else { return }
             model.selection = [first.id]
+            searchOwnsFocus = false
             searchFocused = false
             listCenter += 1
             listClaim += 1
