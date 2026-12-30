@@ -92,7 +92,8 @@ SOURCES = {
 def tested_versions():
     section = README.read_text().split("## Supported emulators")[1].split("\n## ")[0]
     rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in section.splitlines() if line.startswith("|")]
-    return {row[0]: row[-1] for row in rows[2:]}
+    # The names are links to the emulators' sites.
+    return {re.sub(r"\[([^]]+)\]\([^)]*\)", r"\1", row[0]): row[-1] for row in rows[2:]}
 
 
 def read_latest(name):

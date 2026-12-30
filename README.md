@@ -25,16 +25,16 @@ Nostalgia is checked on macOS 27.3.1, against these versions:
 
 | Emulator | Type | Systems | Version |
 |---|---|---|---|
-| DuckStation | App | PlayStation | 0.1-13282 |
-| PCSX2 | App | PlayStation 2 | 2.8.2 |
-| Flycast | App | Dreamcast | 2.7 |
-| Dolphin | App | GameCube, Wii | 2612 |
-| Mupen64Plus | CLI | Nintendo 64 | 2.6.0 |
-| Mesen | App | NES, SNES, Master System | 2.1.1 |
-| BlastEm | CLI | Mega Drive | 1.0.0 |
-| Ymir | App | Saturn | 0.4.3 |
-| FinalBurn Neo (SDL2 port) | CLI | Arcade | 1.0.0.03 |
-| MAME | CLI | Arcade | 0.289 |
+| [DuckStation](https://www.duckstation.org/) | App | PlayStation | 0.1-13282 |
+| [PCSX2](https://pcsx2.net/) | App | PlayStation 2 | 2.8.2 |
+| [Flycast](https://github.com/flyinghead/flycast) | App | Dreamcast | 2.7 |
+| [Dolphin](https://dolphin-emu.org/) | App | GameCube, Wii | 2612 |
+| [Mupen64Plus](https://mupen64plus.org/) | CLI | Nintendo 64 | 2.6.0 |
+| [Mesen](https://www.mesen.ca/) | App | NES, SNES, Master System | 2.1.1 |
+| [BlastEm](https://www.retrodev.com/blastem/) | CLI | Mega Drive | 1.0.0 |
+| [Ymir](https://github.com/StrikerX3/Ymir) | App | Saturn | 0.4.3 |
+| [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) (SDL2 port) | CLI | Arcade | 1.0.0.03 |
+| [MAME](https://www.mamedev.org/) | CLI | Arcade | 0.289 |
 
 Each version listed is the latest one available, and tested, when the app was released. Nostalgia may also work with an older or a newer version.
 
