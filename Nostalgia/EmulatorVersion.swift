@@ -6,7 +6,7 @@ extension Emulator {
     /// DuckStation has stayed at 0.1, so its build number is part of the tested version.
     var testedVersion: String {
         switch self {
-        case .duckstation: "0.1-13282"
+        case .duckstation: "0.1-13381"
         case .pcsx2: "2.8"
         case .flycast: "2.7"
         case .dolphin: "2612"

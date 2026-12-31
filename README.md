@@ -25,7 +25,7 @@ Nostalgia is checked on macOS 27.3.1, against these versions:
 
 | Emulator | Type | Systems | Version |
 |---|---|---|---|
-| [DuckStation](https://www.duckstation.org/) | App | PlayStation | 0.1-13282 |
+| [DuckStation](https://www.duckstation.org/) | App | PlayStation | 0.1-13381 |
 | [PCSX2](https://pcsx2.net/) | App | PlayStation 2 | 2.8.2 |
 | [Flycast](https://github.com/flyinghead/flycast) | App | Dreamcast | 2.7 |
 | [Dolphin](https://dolphin-emu.org/) | App | GameCube, Wii | 2612 |
