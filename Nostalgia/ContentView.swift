@@ -122,6 +122,7 @@ struct ContentView: View {
                 listCenter: listCenter,
                 columnChanges: columnChanges,
                 isRunning: model.isRunning,
+                displayMenu: displayMenu,
                 searchOwnsFocus: searchOwnsFocus,
                 isWide: layout != .list,
                 isGrid: layout == .grid,
@@ -323,6 +324,9 @@ struct ContentView: View {
                 model.launchSelected()
             }
         }
+        // SwiftUI keeps the menu it first made for a toolbar item, with the check where it was then, so Play is made
+        // again when the choice or the monitors change.
+        .id(displayMenu)
         .help(model.isRunning ? "Stop" : "Play")
         .accessibilityLabel(model.isRunning ? "Stop" : "Play")
         .disabled(!model.isRunning && model.selection.isEmpty)
@@ -335,6 +339,11 @@ struct ContentView: View {
     /// narrower measure: Play then runs over the gap, and its glass joins that of Settings. Before macOS 26 there is no glass.
     private var playWidth: CGFloat? {
         if #available(macOS 26.0, *) { 79 } else { nil }
+    }
+
+    /// What the display menu shows: the monitors, and the choice with the check.
+    private var displayMenu: DisplayMenu {
+        DisplayMenu(selection: model.launchDisplay.resolved(screenCount: monitors.count), monitors: monitors)
     }
 
     private var displaySelection: Binding<LaunchDisplay> {
@@ -741,6 +750,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
     var listCenter: Int
     var columnChanges: Int
     var isRunning: Bool
+    var displayMenu: DisplayMenu
     var searchOwnsFocus: Bool
     /// The grid or Box Flow, which take the whole window without the inspector.
     var isWide: Bool
@@ -774,6 +784,7 @@ private struct LaunchKeyMonitor: NSViewRepresentable {
         nsView.onWindowShown = onWindowShown
         nsView.onListCentered = onListCentered
         nsView.isRunning = isRunning
+        nsView.displayMenu = displayMenu
         nsView.searchOwnsFocus = searchOwnsFocus
         nsView.selectedRow = selectedRow
         nsView.isContentReady = isContentReady
@@ -814,6 +825,10 @@ private final class LaunchKeyView: NSView {
     private let columnFitter = ColumnFitter()
     var isRunning = false {
         didSet { if isRunning != oldValue { showRunningLight() } }
+    }
+    /// Play is made again when this changes, and the new control needs the running light too.
+    var displayMenu: DisplayMenu? {
+        didSet { if displayMenu != oldValue { showRunningLight() } }
     }
     var searchOwnsFocus = false
     /// The selected game's row in the list, taken from the library: a table just put back in the window takes its selection later.
@@ -1823,6 +1838,12 @@ private struct DefaultWindowFrame: NSViewRepresentable {
         frame.origin = CGPoint(x: visible.midX - frame.width / 2, y: visible.midY - frame.height / 2)
         window.setFrame(frame, display: true, animate: true)
     }
+}
+
+/// The display menu beside Play, as it is now: the choice with the check, and the monitors to choose from.
+private struct DisplayMenu: Hashable {
+    var selection: LaunchDisplay
+    var monitors: [MonitorFrame]
 }
 
 /// The list's columns as the user arranged them, kept across launches. The first time, the list shows
