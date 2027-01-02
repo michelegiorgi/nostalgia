@@ -414,8 +414,11 @@ struct ContentView: View {
         )
     }
 
+    /// The text always leaves room for the clear button: the field editor keeps its width while typing.
+    private static let clearButtonWidth: CGFloat = 18
+
     private var searchField: some View {
-        InsetSearchField(text: $model.query, isFocused: $searchFocused, trailingInset: systemPickerWidth + 8)
+        InsetSearchField(text: $model.query, isFocused: $searchFocused, trailingInset: systemPickerWidth + 8 + Self.clearButtonWidth)
             .overlay(alignment: .trailing) {
                 Menu {
                     Picker("System", selection: $model.systemFilter) {
@@ -444,7 +447,31 @@ struct ContentView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { systemPickerWidth = $0 }
                 .padding(.trailing, 6)
             }
+            .overlay(alignment: .trailing) {
+                if !model.query.isEmpty {
+                    clearSearchButton
+                        .padding(.trailing, systemPickerWidth + 6)
+                }
+            }
             .frame(width: 280)
+    }
+
+    /// Empties the search and leaves the keyboard in the field.
+    private var clearSearchButton: some View {
+        Button {
+            model.query = ""
+            searchOwnsFocus = true
+            searchFocused = true
+        } label: {
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(width: Self.clearButtonWidth, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Clear Search")
+        .accessibilityLabel("Clear Search")
     }
 
     /// Blank width between the system filter and Play. Play and Settings stay on the trailing edge of the sidebar.

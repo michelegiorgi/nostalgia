@@ -8,6 +8,7 @@ The system filter sits inside the search field, on its trailing side, with no bo
 
 - The field is an AppKit `NSTextField` whose cell narrows the text rect. Swapping the cell under SwiftUI's `TextField` at runtime drew a second, borderless field on top of the real one, and that was reverted. The text rect is narrowed once; the field editor already uses it, so narrowing the edit frame too halves the room while typing. The text cursor stops where the text does; over the menu the pointer stays an arrow.
 - The field's focus is a binding that follows the field editor. Leaving the field with Tab or a click sets it back to false, so Command-F can focus it again.
+- While there is text, a clear button, `xmark.circle.fill`, sits right before the filter. It empties the field and leaves the keyboard there. Its room is always kept free, since the field editor keeps its width while typing.
 - The filter is a `Menu` with its own label, the system name and an up-down chevron at 12 pt, wrapping an inline `Picker`. In the toolbar, SwiftUI draws a menu `Picker` itself and ignores `.font`; there is no `NSPopUpButton` to adjust.
 
 The list header has no separator on the leading edge of the first visible column. SwiftUI's header cell draws one there, against the table's inset. The cell keeps its SwiftUI class, and the first two points of each draw are clipped. Columns can be moved and hidden, so after every change the clip moves to the new first column and leaves the others. Every column header still sorts.
